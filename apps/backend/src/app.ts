@@ -60,6 +60,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cors, {
     origin: getAllowedCorsOrigins(env.NODE_ENV, env.CORS_ORIGIN),
     credentials: true,
+    // @fastify/cors 11 allows only GET, HEAD and POST unless told otherwise; the API
+    // also uses PUT, PATCH and DELETE (needed when the frontend is on another origin).
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
 
   // Cookie Parser

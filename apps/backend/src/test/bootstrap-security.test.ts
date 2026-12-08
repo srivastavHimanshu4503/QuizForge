@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { env, getProductionConfigErrors } from '../config/env';
 import { seedDemoUsers, shouldSeedDemoUsers } from '../db/seed';
-import { getAllowedCorsOrigins } from '../app';
+import { buildApp, getAllowedCorsOrigins } from '../app';
 
 describe('Production Bootstrap Security', () => {
   it('allows ordinary non-production configuration', () => {
@@ -65,5 +65,27 @@ describe('Production Bootstrap Security', () => {
     expect(getAllowedCorsOrigins('development', 'https://learn.example.com')).toContain(
       'http://localhost:5173'
     );
+  });
+
+  it('lets an allowed cross-origin frontend send every method the API uses', async () => {
+    const app = await buildApp();
+    await app.ready();
+    try {
+      for (const method of ['PUT', 'PATCH', 'DELETE']) {
+        const res = await app.inject({
+          method: 'OPTIONS',
+          url: '/api/classrooms/example',
+          headers: {
+            origin: 'http://localhost:5173',
+            'access-control-request-method': method,
+          },
+        });
+        expect(res.statusCode).toBe(204);
+        expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+        expect(String(res.headers['access-control-allow-methods'])).toContain(method);
+      }
+    } finally {
+      await app.close();
+    }
   });
 });
