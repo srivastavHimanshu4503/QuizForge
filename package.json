@@ -2,6 +2,7 @@
   "name": "quiz-forge-monorepo",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@11.22.0",
   "description": "QuizForge - AI-Powered MCQ Quiz Platform",
   "scripts": {
     "dev": "pnpm --parallel --filter @quiz-forge/backend --filter @quiz-forge/frontend dev",
