@@ -1,4 +1,4 @@
-import { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { WebSocket } from 'ws';
 import {
   createStudyRoomSchema,
@@ -40,10 +40,16 @@ export function broadcastToRoom(
 }
 
 export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+  // Study-room metadata, membership, and real-time collaboration require a
+  // signed-in user. WebSocket identity comes from this authenticated request.
+  app.addHook('preHandler', app.authenticate);
+
   // WebSocket endpoint for real-time collaboration
-  app.get('/ws', { websocket: true }, (socket: WebSocket) => {
+  app.get('/ws', { websocket: true }, (socket: WebSocket, request: FastifyRequest) => {
     let currentRoomId: string | null = null;
     let currentUserId: string | null = null;
+    const authenticatedUserId = request.user?.id;
+    const authenticatedUserName = request.user?.displayName || 'Participant';
 
     const cleanup = () => {
       if (currentRoomId && currentUserId) {
@@ -61,6 +67,17 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
           }
         }
       }
+    };
+
+    const requireHost = (): StudyRoomParticipant => {
+      if (!currentRoomId || !currentUserId) {
+        throw new Error('Join the study room first.');
+      }
+      const participant = roomSockets.get(currentRoomId)?.get(currentUserId)?.participant;
+      if (!participant || participant.role !== 'host') {
+        throw new Error('Only the room host can perform this action.');
+      }
+      return participant;
     };
 
     socket.on('close', () => {
@@ -83,6 +100,17 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
 
         if (msg.type === 'JOIN_ROOM') {
           try {
+            if (!authenticatedUserId) {
+              socket.send(
+                JSON.stringify({
+                  type: 'ERROR',
+                  message: 'Authentication required to join a study room.',
+                })
+              );
+              socket.close();
+              return;
+            }
+
             const room = await studyRoomService.getRoom(msg.roomIdOrCode);
             if (room.status === 'ended') {
               socket.send(
@@ -94,9 +122,18 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
               return;
             }
 
+            cleanup();
+
             const roomId = room.id;
-            currentRoomId = roomId;
-            currentUserId = msg.userId;
+            const isHost = room.hostUserId === authenticatedUserId;
+            const participant: StudyRoomParticipant = {
+              userId: authenticatedUserId,
+              userName: authenticatedUserName,
+              role: isHost ? 'host' : 'participant',
+              joinedAt: new Date().toISOString(),
+              isMuted: false,
+              isHandRaised: false,
+            };
 
             if (!roomSockets.has(roomId)) {
               roomSockets.set(roomId, new Map());
@@ -104,7 +141,10 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
 
             const participantsMap = roomSockets.get(roomId)!;
 
-            if (participantsMap.size >= room.maxParticipants && !participantsMap.has(msg.userId)) {
+            if (
+              participantsMap.size >= room.maxParticipants &&
+              !participantsMap.has(authenticatedUserId)
+            ) {
               socket.send(
                 JSON.stringify({
                   type: 'ERROR',
@@ -114,17 +154,15 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
               return;
             }
 
-            const isHost = room.hostUserId === msg.userId;
-            const participant: StudyRoomParticipant = {
-              userId: msg.userId,
-              userName: msg.userName || (isHost ? 'Host' : 'Participant'),
-              role: isHost ? 'host' : 'participant',
-              joinedAt: new Date().toISOString(),
-              isMuted: false,
-              isHandRaised: false,
-            };
+            await studyRoomService.ensureRoomMembership(
+              roomId,
+              authenticatedUserId,
+              isHost ? 'host' : 'participant'
+            );
 
-            participantsMap.set(msg.userId, { ws: socket, participant });
+            currentRoomId = roomId;
+            currentUserId = authenticatedUserId;
+            participantsMap.set(authenticatedUserId, { ws: socket, participant });
 
             if (!roomStrokes.has(roomId)) {
               roomStrokes.set(roomId, []);
@@ -158,7 +196,7 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
                 type: 'PARTICIPANT_JOINED',
                 participant,
               },
-              msg.userId
+              authenticatedUserId
             );
           } catch (err) {
             socket.send(
@@ -179,9 +217,19 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         }
 
         if (msg.type === 'WB_STROKE') {
-          if (!currentRoomId) return;
+          if (!currentRoomId || !currentUserId) return;
+          const participant = roomSockets.get(currentRoomId)?.get(currentUserId)?.participant;
+          if (!participant) return;
+
+          // Never trust identity fields supplied by a client stroke payload.
+          const stroke: WhiteboardStroke = {
+            ...msg.stroke,
+            userId: currentUserId,
+            userName: participant.userName,
+          };
+
           const strokes = roomStrokes.get(currentRoomId) || [];
-          strokes.push(msg.stroke);
+          strokes.push(stroke);
           // Keep stroke buffer bounded to 2000 strokes
           if (strokes.length > 2000) {
             strokes.shift();
@@ -192,23 +240,38 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
             currentRoomId,
             {
               type: 'WB_STROKE_BROADCAST',
-              stroke: msg.stroke,
+              stroke,
             },
-            currentUserId || undefined
+            currentUserId
           );
           return;
         }
 
         if (msg.type === 'WB_CLEAR') {
           if (!currentRoomId) return;
+          requireHost();
           roomStrokes.set(currentRoomId, []);
           broadcastToRoom(currentRoomId, { type: 'WB_CLEAR_BROADCAST' });
           return;
         }
 
         if (msg.type === 'WB_UNDO') {
-          if (!currentRoomId) return;
+          if (!currentRoomId || !currentUserId) return;
+          const participant = roomSockets.get(currentRoomId)?.get(currentUserId)?.participant;
+          if (!participant) return;
+
           const strokes = roomStrokes.get(currentRoomId) || [];
+          const target = msg.strokeId
+            ? strokes.find((s) => s.id === msg.strokeId)
+            : strokes[strokes.length - 1];
+
+          if (
+            participant.role !== 'host' &&
+            (!target || target.userId !== currentUserId)
+          ) {
+            throw new Error('You can only undo your own strokes.');
+          }
+
           if (strokes.length > 0) {
             const popped = msg.strokeId
               ? strokes.filter((s) => s.id !== msg.strokeId)
@@ -241,6 +304,14 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
 
         if (msg.type === 'SELECT_QUESTION') {
           if (!currentRoomId) return;
+          requireHost();
+          if (
+            !Number.isInteger(msg.questionIndex) ||
+            msg.questionIndex < 0 ||
+            msg.questionIndex > 500
+          ) {
+            throw new Error('Invalid question index.');
+          }
           roomQuestionIndex.set(currentRoomId, msg.questionIndex);
           broadcastToRoom(currentRoomId, {
             type: 'QUESTION_SYNC',
@@ -310,7 +381,7 @@ export const studyRoomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
         socket.send(
           JSON.stringify({
             type: 'ERROR',
-            message: 'Failed to process message',
+            message: err instanceof Error ? err.message : 'Failed to process message',
           })
         );
       }

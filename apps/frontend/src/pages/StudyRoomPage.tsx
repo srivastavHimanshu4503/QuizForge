@@ -87,9 +87,9 @@ export const StudyRoomPage: React.FC = () => {
     setErrorMessage(null);
 
     apiClient
-      .get<{ success: boolean; data: StudyRoomDto }>(`/api/study-rooms/${roomIdOrCode}`)
-      .then((res) => {
-        setRoom(res.data);
+      .get<StudyRoomDto>(`/api/study-rooms/${roomIdOrCode}`)
+      .then((room) => {
+        setRoom(room);
       })
       .catch((err) => {
         setErrorMessage(err instanceof Error ? err.message : 'Study room not found');
@@ -115,8 +115,6 @@ export const StudyRoomPage: React.FC = () => {
       const joinMsg: StudyRoomWsClientMessage = {
         type: 'JOIN_ROOM',
         roomIdOrCode: room.id,
-        userId: user.id,
-        userName: user.displayName || 'Participant',
       };
       ws.send(JSON.stringify(joinMsg));
     };

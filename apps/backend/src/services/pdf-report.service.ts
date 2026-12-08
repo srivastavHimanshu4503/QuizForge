@@ -13,6 +13,7 @@ import {
   quizAssignments,
 } from '../db/schema/index';
 import { CertificateVerificationDto, CertificateMetaDto } from '@quiz-forge/shared';
+import { publicAppUrl } from '../utils/app-url';
 
 export class CertificateError extends Error {
   constructor(
@@ -129,7 +130,8 @@ export class PdfReportService {
     }
 
     const year = new Date().getFullYear();
-    const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
+    // 10 random bytes (80 bits) so verification codes cannot be enumerated.
+    const rand = crypto.randomBytes(10).toString('hex').toUpperCase();
     const verificationCode = `QF-${year}-${rand}`;
     const newId = crypto.randomUUID();
 
@@ -325,7 +327,7 @@ export class PdfReportService {
     }
 
     // 2. Header
-    drawCenteredText(page, 'Q U I Z F O R G E   A C A D E M Y', 530, helveticaBold, 12, royalBlue);
+    drawCenteredText(page, 'Q U I Z F O R G E', 530, helveticaBold, 12, royalBlue);
     drawCenteredText(page, 'CERTIFICATE OF ACHIEVEMENT', 490, timesRomanBoldItalic, 32, slate800);
 
     // Gold decorative divider
@@ -367,7 +369,7 @@ export class PdfReportService {
 
     drawCenteredText(
       page,
-      'for successfully mastering and demonstrating subject proficiency in',
+      'for scoring 70% or more on the QuizForge quiz',
       365,
       helvetica,
       11,
@@ -419,7 +421,7 @@ export class PdfReportService {
     page.drawText('VERIFICATION CODE', { x: 70, y: 95, size: 8, font: helveticaBold, color: slate400 });
     page.drawText(cert.verificationCode, { x: 70, y: 80, size: 11, font: helveticaBold, color: royalBlue });
 
-    // Center/Right: Digital Seal
+    // Center/Right: decorative badge
     const sealX = width - 180;
     const sealY = 115;
     page.drawCircle({
@@ -438,9 +440,9 @@ export class PdfReportService {
       borderWidth: 1,
     });
 
-    const sealText1 = 'VERIFIED';
+    const sealText1 = 'ISSUED BY';
     const sealText2 = 'QUIZFORGE';
-    const sealText3 = 'OFFICIAL';
+    const sealText3 = 'QUIZ PLATFORM';
     const st1W = helveticaBold.widthOfTextAtSize(sealText1, 8);
     const st2W = helveticaBold.widthOfTextAtSize(sealText2, 9);
     const st3W = helveticaBold.widthOfTextAtSize(sealText3, 7);
@@ -449,21 +451,16 @@ export class PdfReportService {
     page.drawText(sealText2, { x: sealX - st2W / 2, y: sealY, size: 9, font: helveticaBold, color: gold });
     page.drawText(sealText3, { x: sealX - st3W / 2, y: sealY - 14, size: 7, font: helveticaBold, color: royalBlue });
 
-    // Right Signature / Attestation Line
+    // Issuer note. Nobody signs these certificates, so there is no signature line.
     const sigX = width - 380;
-    page.drawLine({
-      start: { x: sigX, y: 110 },
-      end: { x: sigX + 140, y: 110 },
-      thickness: 1,
-      color: slate400,
-    });
-    page.drawText('Antigravity AI Academic Board', { x: sigX, y: 95, size: 9, font: helveticaBold, color: slate800 });
-    page.drawText('Authenticated Examination Authority', { x: sigX, y: 82, size: 8, font: helvetica, color: slate600 });
+    page.drawText('Issued automatically by QuizForge', { x: sigX, y: 95, size: 9, font: helveticaBold, color: slate800 });
+    page.drawText('Not an accredited qualification', { x: sigX, y: 82, size: 8, font: helvetica, color: slate600 });
 
-    // Bottom tamper-evident note
+    // Verification link
+    const verifyUrl = `${publicAppUrl()}/verify/${encodeURIComponent(cert.verificationCode)}`;
     drawCenteredText(
       page,
-      `Official tamper-evident credential. To verify this certificate, visit https://quizforge.app/verify/${cert.verificationCode}`,
+      `Check that this certificate was issued by QuizForge at ${verifyUrl}`,
       46,
       helvetica,
       8,
@@ -505,6 +502,15 @@ export class PdfReportService {
 
     if (!isAuthorized) {
       throw new CertificateError('Unauthorized to access this performance report.', 403, 'FORBIDDEN');
+    }
+
+    // The report lists every correct answer, so an in-progress attempt must not get one.
+    if (attempt.status !== 'completed') {
+      throw new CertificateError(
+        'Performance reports are only available for completed attempts.',
+        400,
+        'ATTEMPT_NOT_COMPLETED'
+      );
     }
 
     const quiz = database.select().from(quizzes).where(eq(quizzes.id, attempt.quizId)).get();
@@ -589,7 +595,7 @@ export class PdfReportService {
         color: royalBlue,
       });
 
-      page.drawText('QUIZFORGE ACADEMIC EXAMINATION AUTHORITY', {
+      page.drawText('QUIZFORGE PERFORMANCE REPORT', {
         x: 36,
         y: 766,
         size: 9,

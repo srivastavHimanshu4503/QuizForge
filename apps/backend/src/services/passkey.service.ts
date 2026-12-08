@@ -17,6 +17,53 @@ import {
 } from '@quiz-forge/shared';
 import { signToken } from '../utils/token';
 
+export interface WebAuthnEnvironmentConfig {
+  nodeEnv: 'development' | 'production' | 'test';
+  webauthnOrigin: string;
+  corsOrigin: string;
+  rpId: string;
+}
+
+export function getAllowedWebAuthnOrigins(
+  config: Pick<WebAuthnEnvironmentConfig, 'nodeEnv' | 'webauthnOrigin' | 'corsOrigin'>
+): string[] {
+  const candidates = [config.webauthnOrigin, config.corsOrigin];
+
+  if (config.nodeEnv !== 'production') {
+    candidates.push(
+      'http://localhost',
+      'https://localhost',
+      'http://localhost:5173',
+      'http://localhost:4000',
+      'http://127.0.0.1',
+      'https://127.0.0.1',
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:4000'
+    );
+  }
+
+  const normalized: string[] = [];
+  for (const item of candidates) {
+    if (!item) continue;
+    try {
+      normalized.push(new URL(item).origin);
+    } catch {
+      // Invalid configured values are omitted rather than trusted.
+    }
+  }
+  return Array.from(new Set(normalized));
+}
+
+export function getAllowedWebAuthnRPIDs(
+  config: Pick<WebAuthnEnvironmentConfig, 'nodeEnv' | 'rpId'>
+): string[] {
+  const candidates = [config.rpId];
+  if (config.nodeEnv !== 'production') {
+    candidates.push('localhost', '127.0.0.1');
+  }
+  return Array.from(new Set(candidates.filter(Boolean)));
+}
+
 export class PasskeyError extends Error {
   constructor(
     message: string,
@@ -29,49 +76,24 @@ export class PasskeyError extends Error {
 }
 
 export class PasskeyService {
-  private getExpectedOrigins(customOrigin?: string): string[] {
-    const list = [
-      env.WEBAUTHN_ORIGIN,
-      env.CORS_ORIGIN,
-      'http://localhost',
-      'https://localhost',
-      'http://localhost:5173',
-      'http://localhost:4000',
-      'http://127.0.0.1',
-      'https://127.0.0.1',
-      'http://127.0.0.1:5173',
-      'http://127.0.0.1:4000',
-    ];
-    if (customOrigin) {
-      list.push(customOrigin);
-    }
-    // Normalize each origin through new URL().origin to guarantee strict conformity (no default ports or trailing slashes)
-    const normalized: string[] = [];
-    for (const item of list) {
-      if (!item) continue;
-      try {
-        const url = new URL(item);
-        normalized.push(url.origin);
-      } catch {
-        normalized.push(item);
-      }
-    }
-    return Array.from(new Set(normalized));
+  private getExpectedOrigins(): string[] {
+    return getAllowedWebAuthnOrigins({
+      nodeEnv: env.NODE_ENV,
+      webauthnOrigin: env.WEBAUTHN_ORIGIN,
+      corsOrigin: env.CORS_ORIGIN,
+    });
   }
 
-  private getExpectedRPIDs(customRpId?: string): string[] {
-    const list = [
-      customRpId,
-      env.WEBAUTHN_RP_ID,
-      'localhost',
-      '127.0.0.1',
-    ];
-    return Array.from(new Set(list.filter(Boolean) as string[]));
+  private getExpectedRPIDs(): string[] {
+    return getAllowedWebAuthnRPIDs({
+      nodeEnv: env.NODE_ENV,
+      rpId: env.WEBAUTHN_RP_ID,
+    });
   }
 
   async generateRegistrationOptions(
     userId: string,
-    customRpId?: string,
+    _customRpId?: string,
     database = db
   ): Promise<PasskeyRegistrationOptions> {
     const user = database
@@ -98,7 +120,7 @@ export class PasskeyService {
       .where(eq(userPasskeys.userId, userId))
       .all();
 
-    const rpID = customRpId || env.WEBAUTHN_RP_ID;
+    const rpID = env.WEBAUTHN_RP_ID;
 
     const options = await generateRegistrationOptions({
       rpName: 'QuizForge Assessment Platform',
@@ -113,7 +135,7 @@ export class PasskeyService {
       })),
       authenticatorSelection: {
         residentKey: 'required',
-        userVerification: 'preferred',
+        userVerification: 'required',
       },
     });
 
@@ -137,8 +159,8 @@ export class PasskeyService {
   async verifyRegistration(
     userId: string,
     input: PasskeyRegistrationVerifyInput,
-    customOrigin?: string,
-    customRpId?: string,
+    _customOrigin?: string,
+    _customRpId?: string,
     database = db
   ): Promise<PasskeyDto> {
     const now = Date.now();
@@ -167,9 +189,9 @@ export class PasskeyService {
       verification = await verifyRegistrationResponse({
         response: input as any,
         expectedChallenge: challengeRecord.challenge,
-        expectedOrigin: this.getExpectedOrigins(customOrigin),
-        expectedRPID: this.getExpectedRPIDs(customRpId),
-        requireUserVerification: false,
+        expectedOrigin: this.getExpectedOrigins(),
+        expectedRPID: this.getExpectedRPIDs(),
+        requireUserVerification: true,
       });
     } catch (err: unknown) {
       throw new PasskeyError(
@@ -219,14 +241,14 @@ export class PasskeyService {
   }
 
   async generateAuthenticationOptions(
-    customRpId?: string,
+    _customRpId?: string,
     database = db
   ): Promise<PasskeyAuthenticationOptions> {
-    const rpID = customRpId || env.WEBAUTHN_RP_ID;
+    const rpID = env.WEBAUTHN_RP_ID;
     const options = await generateAuthenticationOptions({
       rpID,
       allowCredentials: [], // Discoverable credentials (autofill & userless)
-      userVerification: 'preferred',
+      userVerification: 'required',
     });
 
     const now = Date.now();
@@ -247,8 +269,7 @@ export class PasskeyService {
 
   async verifyAuthentication(
     input: PasskeyAuthenticationVerifyInput,
-    customOrigin?: string,
-    customRpId?: string,
+    expectedChallenge?: string,
     database = db
   ): Promise<{ user: { id: string; email: string; displayName: string; role: 'student' | 'teacher' | 'admin' }; token: string }> {
     const passkey = database
@@ -263,11 +284,23 @@ export class PasskeyService {
     }
 
     const now = Date.now();
+    if (!expectedChallenge) {
+      throw new PasskeyError(
+        'Authentication challenge has expired or is invalid. Please try again.',
+        400,
+        'CHALLENGE_EXPIRED'
+      );
+    }
+
     const challengeRecord = database
       .select()
       .from(webauthnChallenges)
-      .where(eq(webauthnChallenges.type, 'authentication'))
-      .orderBy(desc(webauthnChallenges.createdAt))
+      .where(
+        and(
+          eq(webauthnChallenges.type, 'authentication'),
+          eq(webauthnChallenges.challenge, expectedChallenge)
+        )
+      )
       .get();
 
     if (!challengeRecord || challengeRecord.expiresAt < now) {
@@ -283,15 +316,15 @@ export class PasskeyService {
       verification = await verifyAuthenticationResponse({
         response: input as any,
         expectedChallenge: challengeRecord.challenge,
-        expectedOrigin: this.getExpectedOrigins(customOrigin),
-        expectedRPID: this.getExpectedRPIDs(customRpId),
+        expectedOrigin: this.getExpectedOrigins(),
+        expectedRPID: this.getExpectedRPIDs(),
         credential: {
           id: passkey.id,
           publicKey: new Uint8Array(Buffer.from(passkey.publicKey, 'base64url')),
           counter: passkey.counter,
           transports: passkey.transports ? JSON.parse(passkey.transports) : undefined,
         },
-        requireUserVerification: false,
+        requireUserVerification: true,
       });
     } catch (err: unknown) {
       throw new PasskeyError(

@@ -26,6 +26,8 @@ import {
   ChevronLeft,
   Package,
   BarChart3,
+  Lock,
+  CopyPlus,
 } from 'lucide-react';
 import { ScormExportModal } from '../components/lms/ScormExportModal';
 import { InstitutionalPsychometricsModal } from '../components/lms/InstitutionalPsychometricsModal';
@@ -48,6 +50,7 @@ export function QuizStudioPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [isDuplicating, setIsDuplicating] = useState(false);
 
   useEffect(() => {
     if (!quizId) return;
@@ -186,7 +189,26 @@ export function QuizStudioPage() {
       setTimeout(() => setSuccessMsg(null), 3000);
     } catch (err: unknown) {
       setIsSaving(false);
+      if (err instanceof ApiError && err.code === 'QUIZ_HAS_ATTEMPTS' && quiz) {
+        // Learners started the quiz while it was open here; show the lock banner.
+        setQuiz({ ...quiz, isLocked: true });
+      }
       setError(err instanceof ApiError ? err.message : 'Failed to save changes.');
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (!quizId) return;
+    setIsDuplicating(true);
+    setError(null);
+    try {
+      const copy = await apiClient.post<{ quizId: string }>(`/api/quizzes/${quizId}/duplicate`);
+      setIsDirty(false);
+      navigate(`/studio/${copy.quizId}`);
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : 'Failed to create an editable copy.');
+    } finally {
+      setIsDuplicating(false);
     }
   };
 
@@ -372,6 +394,39 @@ export function QuizStudioPage() {
               >
                 {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{isCopied ? 'Link Copied!' : 'Copy Share Link'}</span>
+              </button>
+            </div>
+          )}
+
+          {quiz?.isLocked && (
+            <div
+              role="status"
+              className="mb-6 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-3 max-w-xl">
+                <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                    Questions are locked
+                  </p>
+                  <p className="text-xs text-[#696F79] dark:text-slate-400 mt-0.5">
+                    Learners have taken this quiz, so changing its questions would rewrite their
+                    results. Make an editable copy instead; this quiz and its results stay as they are.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleDuplicate}
+                disabled={isDuplicating}
+                className="px-3.5 py-2 rounded-xl bg-[#1935CA] hover:bg-[#142BA3] text-white shadow-sm text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50"
+              >
+                {isDuplicating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CopyPlus className="w-3.5 h-3.5" />
+                )}
+                <span>Create Editable Copy</span>
               </button>
             </div>
           )}

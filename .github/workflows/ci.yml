@@ -38,11 +38,50 @@ jobs:
       - name: Run Database Migrations
         run: pnpm db:migrate
 
-      - name: Automated Vitest Test Suite (25 Suites, 222+ Tests)
+      - name: Automated Vitest Test Suite
         run: pnpm test
 
       - name: Frontend Code-Split Production Build
         run: pnpm --filter @quiz-forge/frontend build
+
+  browser-smoke-tests:
+    name: Playwright Browser Smoke Tests
+    needs: verify-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Monorepo Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run Browser Smoke Tests
+        run: pnpm test:e2e
+
+      - name: Upload Playwright Report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   docker-smoke-test:
     name: Docker Containerization Smoke Test

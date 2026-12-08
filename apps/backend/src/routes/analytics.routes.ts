@@ -75,9 +75,20 @@ export const analyticsRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
       provider?: string;
     };
   }>('/remedial-quiz', async (request, reply) => {
+    const parseResult = generateRemedialQuizSchema.safeParse(request.body || {});
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid remedial quiz parameters.',
+          details: parseResult.error.format(),
+        },
+      });
+    }
+
     try {
-      const parsed = generateRemedialQuizSchema.parse(request.body || {});
-      const data = await analyticsService.generateRemedialQuiz(request.user!.id, parsed);
+      const data = await analyticsService.generateRemedialQuiz(request.user!.id, parseResult.data);
       return reply.status(201).send({
         success: true,
         data,

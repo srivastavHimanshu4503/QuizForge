@@ -10,9 +10,11 @@ import {
   attemptAnswers,
   classrooms,
   classroomMembers,
+  quizAssignments,
 } from '../db/schema/index';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
+import { registerTestUser } from './auth-test-utils';
 
 describe('Milestone 14: Knowledge Gap Heatmaps & Remedial Quiz Generator', () => {
   let app: FastifyInstance;
@@ -43,20 +45,16 @@ describe('Milestone 14: Knowledge Gap Heatmaps & Remedial Quiz Generator', () =>
     studentCookie = sRes.headers['set-cookie'] as string;
     studentId = JSON.parse(sRes.payload).data.user.id;
 
-    // 2. Register Teacher
+    // 2. Provision Teacher through trusted test setup
     const teacherEmail = `teacher_analytics_${Date.now()}@example.com`;
-    const tRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: teacherEmail,
-        password: 'Password123!',
-        displayName: 'Heatmap Teacher',
-        role: 'teacher',
-      },
+    const teacher = await registerTestUser(app, {
+      email: teacherEmail,
+      password: 'Password123!',
+      displayName: 'Heatmap Teacher',
+      role: 'teacher',
     });
-    teacherCookie = tRes.headers['set-cookie'] as string;
-    teacherId = JSON.parse(tRes.payload).data.user.id;
+    teacherCookie = teacher.cookie;
+    teacherId = teacher.user.id;
 
     // 3. Register Peer Student
     const otherEmail = `peer_student_${Date.now()}@example.com`;
@@ -334,6 +332,28 @@ describe('Milestone 14: Knowledge Gap Heatmaps & Remedial Quiz Generator', () =>
     });
 
     it('returns classroom-level aggregate topic mastery matrix and identified weak points', async () => {
+      // Only work done for this classroom's assignments counts. Assign the student's
+      // React Hooks quiz; their TypeScript Generics practice stays private.
+      const hooksQuiz = db
+        .select()
+        .from(quizzes)
+        .where(and(eq(quizzes.userId, studentId), eq(quizzes.topic, 'React Hooks')))
+        .get()!;
+      const assignmentId = crypto.randomUUID();
+      db.insert(quizAssignments)
+        .values({
+          id: assignmentId,
+          classroomId: testClassroomId,
+          teacherId,
+          quizId: hooksQuiz.id,
+          title: 'Hooks homework',
+        })
+        .run();
+      db.update(quizAttempts)
+        .set({ assignmentId })
+        .where(and(eq(quizAttempts.quizId, hooksQuiz.id), eq(quizAttempts.userId, studentId)))
+        .run();
+
       const res = await app.inject({
         method: 'GET',
         url: `/api/analytics/classroom/${testClassroomId}/heatmap`,
@@ -352,6 +372,10 @@ describe('Milestone 14: Knowledge Gap Heatmaps & Remedial Quiz Generator', () =>
       const weakTopic = body.data.identifiedWeakPoints.find((w: any) => w.topic === 'React Hooks');
       expect(weakTopic).toBeDefined();
       expect(weakTopic.strugglingStudentsCount).toBeGreaterThanOrEqual(1);
+
+      const topics = body.data.topicHeatmap.map((t: { topic: string }) => t.topic);
+      expect(topics).not.toContain('TypeScript Generics');
+      expect(body.data.totalSubmissions).toBe(1);
     });
   });
 
@@ -402,6 +426,19 @@ describe('Milestone 14: Knowledge Gap Heatmaps & Remedial Quiz Generator', () =>
       const body = JSON.parse(res.payload);
       expect(body.success).toBe(true);
       expect(body.data.topic).toContain('TypeScript Generics');
+    });
+
+    it('rejects an oversized or blank target topic with 400', async () => {
+      for (const targetTopic of ['x'.repeat(256), '   ']) {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/analytics/remedial-quiz',
+          headers: { cookie: studentCookie },
+          payload: { targetTopic, questionCount: 2 },
+        });
+        expect(res.statusCode).toBe(400);
+        expect(JSON.parse(res.payload).error.code).toBe('VALIDATION_ERROR');
+      }
     });
   });
 });

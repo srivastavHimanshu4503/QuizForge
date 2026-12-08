@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { db } from '../db/index';
 import { quizzes, questions, choices } from '../db/schema/index';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, and } from 'drizzle-orm';
 import { ScormExportConfig, ChoiceId } from '@quiz-forge/shared';
 
 export class ScormError extends Error {
@@ -39,15 +39,23 @@ export class ScormService {
   /**
    * Fetches canonical quiz data with questions and choices.
    */
-  async getQuizExportData(quizId: string, database = db): Promise<ExportQuizData> {
+  async getQuizExportData(
+    quizId: string,
+    userId: string,
+    database = db
+  ): Promise<ExportQuizData> {
     const quiz = database
       .select()
       .from(quizzes)
-      .where(eq(quizzes.id, quizId))
+      .where(and(eq(quizzes.id, quizId), eq(quizzes.userId, userId)))
       .get();
 
     if (!quiz) {
-      throw new ScormError('Quiz not found.', 404, 'QUIZ_NOT_FOUND');
+      throw new ScormError(
+        'Quiz not found or you do not have permission to export it.',
+        404,
+        'QUIZ_NOT_FOUND'
+      );
     }
 
     const quizQuestions = database
@@ -189,8 +197,8 @@ export class ScormService {
    * Generates self-contained interactive player HTML with embedded SCORM/xAPI runtime.
    */
   buildPlayerHtml(quizData: ExportQuizData, config: ScormExportConfig): string {
-    const quizJson = JSON.stringify(quizData);
-    const configJson = JSON.stringify(config);
+    const quizJson = this.serializeForHtmlScript(quizData);
+    const configJson = this.serializeForHtmlScript(config);
     const safeTopic = this.escapeXml(quizData.quiz.topic);
 
     return `<!DOCTYPE html>
@@ -292,6 +300,17 @@ export class ScormService {
     const QUIZ_DATA = ${quizJson};
     const CONFIG = ${configJson};
 
+    function escapeHtml(value) {
+      const entities = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      };
+      return String(value == null ? '' : value).replace(/[&<>"']/g, (char) => entities[char]);
+    }
+
     // SCORM API Adapter Detection
     let scormApi = null;
     let scormVersion = CONFIG.scormVersion || '1.2';
@@ -338,7 +357,7 @@ export class ScormService {
       q.choices.forEach(c => {
         const btn = document.createElement('button');
         btn.className = 'option-btn' + (userAnswers[q.id] === c.choiceId ? ' selected' : '');
-        btn.innerHTML = '<span class="opt-letter">' + c.choiceId + '</span><span>' + c.text + '</span>';
+        btn.innerHTML = '<span class="opt-letter">' + escapeHtml(c.choiceId) + '</span><span>' + escapeHtml(c.text) + '</span>';
         btn.onclick = () => {
           userAnswers[q.id] = c.choiceId;
           renderQuestion(idx);
@@ -440,9 +459,9 @@ export class ScormService {
           itemDiv.style.borderRadius = '12px';
           itemDiv.style.border = '1px solid ' + (isRight ? '#10B98140' : '#EF444440');
           itemDiv.style.background = isRight ? '#10B98108' : '#EF444408';
-          itemDiv.innerHTML = '<div style="font-size: 13px; font-weight: 700; margin-bottom: 6px;">Q' + (idx + 1) + ': ' + q.text + '</div>' +
-            '<div style="font-size: 12px;">Your Answer: <strong>' + (userChoice || 'Unanswered') + '</strong> | Correct: <strong style="color: #10B981;">' + q.correctChoiceId + '</strong></div>' +
-            (q.explanation ? '<div class="explanation"><strong>Explanation:</strong> ' + q.explanation + '</div>' : '');
+          itemDiv.innerHTML = '<div style="font-size: 13px; font-weight: 700; margin-bottom: 6px;">Q' + (idx + 1) + ': ' + escapeHtml(q.text) + '</div>' +
+            '<div style="font-size: 12px;">Your Answer: <strong>' + escapeHtml(userChoice || 'Unanswered') + '</strong> | Correct: <strong style="color: #10B981;">' + escapeHtml(q.correctChoiceId) + '</strong></div>' +
+            (q.explanation ? '<div class="explanation"><strong>Explanation:</strong> ' + escapeHtml(q.explanation) + '</div>' : '');
           reviewBox.appendChild(itemDiv);
         });
       }
@@ -462,9 +481,10 @@ export class ScormService {
   async exportScormPackage(
     quizId: string,
     config: ScormExportConfig,
+    userId: string,
     database = db
   ): Promise<{ filename: string; buffer: Buffer; mimeType: string }> {
-    const quizData = await this.getQuizExportData(quizId, database);
+    const quizData = await this.getQuizExportData(quizId, userId, database);
 
     const zip = new JSZip();
 
@@ -515,6 +535,15 @@ export class ScormService {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&apos;');
+  }
+
+  private serializeForHtmlScript(value: unknown): string {
+    return JSON.stringify(value)
+      .replace(/&/g, '\\u0026')
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(new RegExp(String.fromCharCode(0x2028), 'g'), '\\u2028')
+      .replace(new RegExp(String.fromCharCode(0x2029), 'g'), '\\u2029');
   }
 }
 

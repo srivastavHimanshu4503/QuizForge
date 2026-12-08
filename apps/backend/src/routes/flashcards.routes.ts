@@ -6,7 +6,7 @@ import {
   importMistakesSchema,
   generateFromQuizSchema,
 } from '@quiz-forge/shared';
-import { flashcardsService } from '../services/flashcards.service';
+import { flashcardsService, FlashcardAccessError } from '../services/flashcards.service';
 
 export const flashcardsRoutes: FastifyPluginAsync = async (app) => {
   // Ensure user is authenticated for all flashcard operations
@@ -48,8 +48,15 @@ export const flashcardsRoutes: FastifyPluginAsync = async (app) => {
       });
     }
 
-    const deck = await flashcardsService.createDeck(userId, parseResult.data);
-    return reply.status(201).send(deck);
+    try {
+      const deck = await flashcardsService.createDeck(userId, parseResult.data);
+      return reply.status(201).send(deck);
+    } catch (err) {
+      if (err instanceof FlashcardAccessError) {
+        return reply.status(404).send({ error: err.message });
+      }
+      throw err;
+    }
   });
 
   // 5. Delete Deck
@@ -164,6 +171,9 @@ export const flashcardsRoutes: FastifyPluginAsync = async (app) => {
       const result = await flashcardsService.generateFromQuiz(userId, parseResult.data);
       return reply.status(201).send(result);
     } catch (err: any) {
+      if (err instanceof FlashcardAccessError) {
+        return reply.status(404).send({ error: err.message });
+      }
       return reply.status(400).send({ error: err.message || 'Failed to generate flashcard deck' });
     }
   });

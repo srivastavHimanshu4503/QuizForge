@@ -11,6 +11,7 @@ describe('Quiz Review Studio, Publishing Engine & Public Sharing (Milestone 6)',
   let quizId = '';
   let shareCode = '';
   let firstQuestionId = '';
+  let attemptId = '';
 
   beforeAll(async () => {
     app = await buildApp();
@@ -80,6 +81,8 @@ describe('Quiz Review Studio, Publishing Engine & Public Sharing (Milestone 6)',
     expect(data.topic).toBe('System Architecture Fundamentals');
     expect(data.status).toBeDefined();
     expect(data.questions.length).toBe(3);
+    // Only the creator's own untouched attempt exists, so editing is allowed.
+    expect(data.isLocked).toBe(false);
 
     const firstQ = data.questions[0];
     expect(firstQ.id).toBeDefined();
@@ -221,7 +224,8 @@ describe('Quiz Review Studio, Publishing Engine & Public Sharing (Milestone 6)',
     expect(startRes.status).toBe(201);
     expect(startRes.body.success).toBe(true);
 
-    const attemptId = startRes.body.data.attemptId;
+    attemptId = startRes.body.data.attemptId as string;
+    expect(attemptId).toBeDefined();
     expect(attemptId).toBeDefined();
 
     // 2. Fetch active attempt
@@ -271,5 +275,91 @@ describe('Quiz Review Studio, Publishing Engine & Public Sharing (Milestone 6)',
     expect(res.status).toBe(404);
     expect(res.body.success).toBe(false);
     expect(res.body.error.code).toBe('QUIZ_NOT_FOUND');
+  });
+
+  it('locks quiz structure once attempts exist to preserve result history', async () => {
+    const studioRes = await request(app.server)
+      .get(`/api/quizzes/${quizId}/studio`)
+      .set('Cookie', creatorCookie);
+
+    expect(studioRes.status).toBe(200);
+    const current = studioRes.body.data;
+
+    const updateRes = await request(app.server)
+      .put(`/api/quizzes/${quizId}/studio`)
+      .set('Cookie', creatorCookie)
+      .send({
+        topic: 'This rewrite would invalidate attempt history',
+        questions: current.questions,
+      });
+
+    expect(updateRes.status).toBe(409);
+    expect(updateRes.body.success).toBe(false);
+    expect(updateRes.body.error.code).toBe('QUIZ_HAS_ATTEMPTS');
+
+    // The completed attempt still has its original questions and answers.
+    const resultsRes = await request(app.server)
+      .get(`/api/attempts/${attemptId}/results`)
+      .set('Cookie', studentCookie);
+
+    expect(resultsRes.status).toBe(200);
+    expect(resultsRes.body.data.score).toBe(2);
+    expect(resultsRes.body.data.review).toHaveLength(2);
+  });
+
+  it('reports the lock and lets the creator continue editing in a private copy', async () => {
+    const lockedRes = await request(app.server)
+      .get(`/api/quizzes/${quizId}/studio`)
+      .set('Cookie', creatorCookie);
+    expect(lockedRes.body.data.isLocked).toBe(true);
+    const original = lockedRes.body.data;
+
+    // Only the owner can copy a quiz.
+    const strangerCopy = await request(app.server)
+      .post(`/api/quizzes/${quizId}/duplicate`)
+      .set('Cookie', studentCookie);
+    expect(strangerCopy.status).toBe(404);
+
+    const copyRes = await request(app.server)
+      .post(`/api/quizzes/${quizId}/duplicate`)
+      .set('Cookie', creatorCookie);
+    expect(copyRes.status).toBe(201);
+    const copyId = copyRes.body.data.quizId;
+    expect(copyId).not.toBe(quizId);
+
+    const copyStudio = await request(app.server)
+      .get(`/api/quizzes/${copyId}/studio`)
+      .set('Cookie', creatorCookie);
+    const copy = copyStudio.body.data;
+    expect(copy.isLocked).toBe(false);
+    expect(copy.status).toBe('draft');
+    expect(copy.shareCode).toBeNull();
+    expect(copy.topic).toBe(`${original.topic} (copy)`);
+    expect(copy.questions.map((q: { questionText: string }) => q.questionText)).toEqual(
+      original.questions.map((q: { questionText: string }) => q.questionText)
+    );
+    // Fresh question IDs, so edits can never touch the original's attempts.
+    const originalIds = new Set(original.questions.map((q: { id: string }) => q.id));
+    expect(copy.questions.some((q: { id: string }) => originalIds.has(q.id))).toBe(false);
+
+    const editRes = await request(app.server)
+      .put(`/api/quizzes/${copyId}/studio`)
+      .set('Cookie', creatorCookie)
+      .send({
+        topic: 'Revised Architecture Quiz',
+        questions: [{ ...copy.questions[0], questionText: 'Revised: what is horizontal scaling?' }],
+      });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.data.questions).toHaveLength(1);
+
+    // The original quiz and the learner's results are unchanged.
+    const originalAfter = await request(app.server)
+      .get(`/api/quizzes/${quizId}/studio`)
+      .set('Cookie', creatorCookie);
+    expect(originalAfter.body.data.questions).toHaveLength(original.questions.length);
+    const resultsRes = await request(app.server)
+      .get(`/api/attempts/${attemptId}/results`)
+      .set('Cookie', studentCookie);
+    expect(resultsRes.body.data.score).toBe(2);
   });
 });

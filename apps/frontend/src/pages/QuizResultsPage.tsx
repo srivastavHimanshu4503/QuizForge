@@ -306,13 +306,13 @@ export function QuizResultsPage() {
               </div>
               <h3 className="text-lg font-bold text-[#1E293B] dark:text-[#F8FAFC] mt-1">
                 {result.accuracyPercentage >= 70
-                  ? 'Official Certificate of Achievement Earned!'
+                  ? 'Certificate of Achievement Earned'
                   : 'Diagnostic Student Performance Report'}
               </h3>
               <p className="text-xs text-[#696F79] dark:text-slate-400 font-medium max-w-xl mt-0.5">
                 {result.accuracyPercentage >= 70
-                  ? `Congratulations! You scored ${result.accuracyPercentage}%, demonstrating verified proficiency in this subject. Download your tamper-evident certificate or study your complete diagnostic report card.`
-                  : `Score 70% or higher to earn an official certificate (current: ${result.accuracyPercentage}%). In the meantime, you can download your complete diagnostic performance report card to review topic insights.`}
+                  ? `You scored ${result.accuracyPercentage}%. Download your certificate, or the report card to review each question.`
+                  : `Score 70% or higher to earn a certificate (current: ${result.accuracyPercentage}%). You can still download the report card to review each question.`}
               </p>
             </div>
           </div>
@@ -515,20 +515,20 @@ export function QuizResultsPage() {
             <div className="relative p-6 sm:p-8 rounded-2xl border-4 border-[#1935CA] dark:border-[#38BDF8] bg-[#FDFEFE] dark:bg-[#0B1120] text-center space-y-4 shadow-inner">
               <div className="border border-amber-500/80 rounded-xl p-6 sm:p-7 space-y-4">
                 <span className="text-[10px] font-black tracking-widest text-[#1935CA] dark:text-[#38BDF8] uppercase">
-                  QUIZFORGE ACADEMY
+                  QUIZFORGE
                 </span>
                 <h4 className="text-2xl sm:text-3xl font-extrabold text-[#1E293B] dark:text-white font-serif">
-                  Certificate of Excellence
+                  Certificate of Achievement
                 </h4>
                 <div className="w-24 h-0.5 bg-amber-500 mx-auto" />
                 <p className="text-xs text-[#696F79] dark:text-slate-400 font-medium">
-                  This official academic credential certifies that
+                  This certifies that
                 </p>
                 <p className="text-xl sm:text-2xl font-black text-[#1935CA] dark:text-[#38BDF8] tracking-tight">
                   {certMeta?.certificate?.recipientName || 'Candidate'}
                 </p>
                 <p className="text-xs text-[#696F79] dark:text-slate-400">
-                  has demonstrated verified subject mastery in
+                  scored 70% or more on the QuizForge quiz
                 </p>
                 <p className="text-base sm:text-lg font-bold text-[#1E293B] dark:text-white italic">
                   "{result.topic}"
@@ -557,7 +557,7 @@ export function QuizResultsPage() {
                   className="flex items-center gap-1.5 text-xs font-bold text-[#1935CA] dark:text-[#38BDF8] hover:underline"
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                  <span>Public Registry Verification Link</span>
+                  <span>Public verification page</span>
                   <ExternalLink className="w-3 h-3" />
                 </Link>
               ) : <div />}
@@ -581,7 +581,7 @@ export function QuizResultsPage() {
                   ) : (
                     <Download className="w-4 h-4" />
                   )}
-                  <span>Download Official PDF</span>
+                  <span>Download PDF</span>
                 </button>
               </div>
             </div>

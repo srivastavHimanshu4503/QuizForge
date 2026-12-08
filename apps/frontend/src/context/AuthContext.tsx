@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { UserProfile, LoginInput, RegisterInput } from '@quiz-forge/shared';
 import { apiClient, ApiError } from '../api/client';
+import { clearPrivateClientData } from '@quiz-forge/shared';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -75,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore logout errors
     } finally {
+      await clearPrivateClientData();
       setUser(null);
       setIsLoading(false);
       window.location.href = '/login';

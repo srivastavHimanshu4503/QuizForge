@@ -142,7 +142,7 @@ export async function registerPasskey(nickname?: string): Promise<PasskeyDto> {
 /**
  * Authenticate returning user using discoverable passkey
  */
-export async function loginWithPasskey(): Promise<{ user: any; token: string }> {
+export async function loginWithPasskey(): Promise<{ user: any }> {
   if (!isPasskeySupported()) {
     throw new Error('WebAuthn / Passkeys are not supported in this browser.');
   }
@@ -230,12 +230,11 @@ export async function loginWithPasskey(): Promise<{ user: any; token: string }> 
   try {
     const verified = await apiClient.post<{
       user: any;
-      token: string;
     }>('/api/auth/passkey/login-verify', encodedResponse);
     return verified;
   } catch (err: any) {
     // Modern Web Guidance: Signal unknown credential if HTTP 404
-    if (err?.status === 404 && (PublicKeyCredential as any).signalUnknownCredential) {
+    if (err?.statusCode === 404 && (PublicKeyCredential as any).signalUnknownCredential) {
       try {
         await (PublicKeyCredential as any).signalUnknownCredential({
           rpId: options.rpId,

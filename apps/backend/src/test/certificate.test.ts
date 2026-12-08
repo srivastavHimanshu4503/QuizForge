@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { buildApp } from '../app';
+import { PDFParse } from 'pdf-parse';
+import { publicAppUrl } from '../utils/app-url';
 
 describe('Milestone 10: PDF Certificate & Student Performance Report Cards', () => {
   let app: FastifyInstance;
@@ -195,7 +197,7 @@ describe('Milestone 10: PDF Certificate & Student Performance Report Cards', () 
     expect(body.data.certificate).toBeDefined();
     expect(body.data.certificate.recipientName).toBe('Grace Hopper');
     expect(body.data.certificate.percentage).toBe(100);
-    expect(body.data.certificate.verificationCode).toMatch(/^QF-\d{4}-[A-Z0-9]+$/);
+    expect(body.data.certificate.verificationCode).toMatch(/^QF-\d{4}-[A-F0-9]{20}$/);
 
     verificationCode = body.data.certificate.verificationCode;
   });
@@ -216,6 +218,25 @@ describe('Milestone 10: PDF Certificate & Student Performance Report Cards', () 
     expect(body.data.percentage).toBe(100);
     expect(body.data.isDistinction).toBe(true);
     expect(body.data.grade).toContain('High Distinction');
+  });
+
+  it('prints a plain issuer note and a verification link to this deployment on the PDF', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/certificates/${passedAttemptId}/pdf`,
+      headers: { cookie: studentCookie },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const parser = new PDFParse({ data: Buffer.from(res.rawPayload) });
+    const { text } = await parser.getText();
+    await parser.destroy();
+
+    expect(text).toContain(`${publicAppUrl()}/verify/${verificationCode}`);
+    expect(text).toContain('Not an accredited qualification');
+    for (const claim of ['quizforge.app', 'Antigravity', 'tamper-evident', 'Examination Authority', 'ACADEMY']) {
+      expect(text).not.toContain(claim);
+    }
   });
 
   it('rejects public verification for invalid or fake certificate code (404)', async () => {
@@ -257,5 +278,25 @@ describe('Milestone 10: PDF Certificate & Student Performance Report Cards', () 
     const body = JSON.parse(res.payload);
     expect(body.success).toBe(false);
     expect(body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('refuses a report card for an in-progress attempt, since it lists the answers', async () => {
+    const restartRes = await app.inject({
+      method: 'POST',
+      url: `/api/quizzes/${quizId}/restart`,
+      headers: { cookie: studentCookie },
+    });
+    expect(restartRes.statusCode).toBe(201);
+    const inProgressAttemptId = JSON.parse(restartRes.payload).data.attemptId;
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/certificates/${inProgressAttemptId}/report-card`,
+      headers: { cookie: studentCookie },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.headers['content-type']).not.toBe('application/pdf');
+    expect(JSON.parse(res.payload).error.code).toBe('ATTEMPT_NOT_COMPLETED');
   });
 });

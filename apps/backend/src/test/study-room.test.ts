@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { WebSocket } from 'ws';
 import { buildApp } from '../app';
+import { registerTestUser } from './auth-test-utils';
 
 describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboard Engine', () => {
   let app: FastifyInstance;
@@ -13,6 +14,7 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
 
   let hostCookie: string;
   let intruderCookie: string;
+  let peerCookie: string;
   let hostUserId: string;
   let peerUserId: string;
 
@@ -27,50 +29,32 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
     const address = app.server.address() as { port: number };
     serverPort = address.port;
 
-    // 1. Register host
-    const hostRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: hostEmail,
-        password: 'Password123!',
-        displayName: 'Professor Marie Curie',
-        role: 'teacher',
-      },
+    // 1. Provision host through trusted test setup
+    const host = await registerTestUser(app, {
+      email: hostEmail,
+      password: 'Password123!',
+      displayName: 'Professor Marie Curie',
+      role: 'teacher',
     });
-    expect(hostRes.statusCode).toBe(201);
-    const hostCookieHeader = hostRes.headers['set-cookie'];
-    hostCookie = Array.isArray(hostCookieHeader) ? hostCookieHeader[0]! : (hostCookieHeader as string);
-    const hostData = JSON.parse(hostRes.payload);
-    hostUserId = hostData.data.user.id;
+    hostCookie = host.cookie;
+    hostUserId = host.user.id;
 
     // 2. Register peer
-    const peerRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: peerEmail,
-        password: 'Password123!',
-        displayName: 'Pierre Curie',
-      },
+    const peer = await registerTestUser(app, {
+      email: peerEmail,
+      password: 'Password123!',
+      displayName: 'Pierre Curie',
     });
-    expect(peerRes.statusCode).toBe(201);
-    const peerData = JSON.parse(peerRes.payload);
-    peerUserId = peerData.data.user.id;
+    peerUserId = peer.user.id;
+    peerCookie = peer.cookie;
 
     // 3. Register intruder
-    const intruderRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: intruderEmail,
-        password: 'Password123!',
-        displayName: 'Becquerel',
-      },
+    const intruder = await registerTestUser(app, {
+      email: intruderEmail,
+      password: 'Password123!',
+      displayName: 'Becquerel',
     });
-    expect(intruderRes.statusCode).toBe(201);
-    const intCookieHeader = intruderRes.headers['set-cookie'];
-    intruderCookie = Array.isArray(intCookieHeader) ? intCookieHeader[0]! : (intCookieHeader as string);
+    intruderCookie = intruder.cookie;
 
     // 4. Create a sample quiz to link
     const quizRes = await app.inject({
@@ -143,10 +127,29 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
     createdRoomCode = body.data.code;
   });
 
+  it('prevents attaching a quiz owned by another user', async () => {
+    // The host's quiz has its default "published" status but no share link,
+    // so it is still private and must not be attachable by someone else.
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/study-rooms',
+      headers: { cookie: intruderCookie },
+      payload: {
+        title: 'Unauthorized Quiz Room',
+        quizId,
+      },
+    });
+
+    expect(res.statusCode).toBe(404);
+    const body = JSON.parse(res.payload);
+    expect(body.error.code).toBe('QUIZ_NOT_FOUND');
+  });
+
   it('retrieves active study rooms list', async () => {
     const res = await app.inject({
       method: 'GET',
       url: '/api/study-rooms/active',
+      headers: { cookie: hostCookie },
     });
 
     expect(res.statusCode).toBe(200);
@@ -159,10 +162,25 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
     expect(found.hostName).toBe('Professor Marie Curie');
   });
 
+  it('rejects unauthenticated access to room metadata', async () => {
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/api/study-rooms/active',
+    });
+    expect(listRes.statusCode).toBe(401);
+
+    const detailRes = await app.inject({
+      method: 'GET',
+      url: `/api/study-rooms/${createdRoomCode}`,
+    });
+    expect(detailRes.statusCode).toBe(401);
+  });
+
   it('retrieves room details by 6-char code including linked questions and choices', async () => {
     const res = await app.inject({
       method: 'GET',
       url: `/api/study-rooms/${createdRoomCode}`,
+      headers: { cookie: hostCookie },
     });
 
     expect(res.statusCode).toBe(200);
@@ -172,13 +190,50 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
     expect(body.data.quizData).toBeDefined();
     expect(body.data.quizData.questions.length).toBeGreaterThanOrEqual(1);
     expect(body.data.quizData.questions[0].choices.length).toBeGreaterThanOrEqual(2);
+
+    for (const question of body.data.quizData.questions) {
+      for (const choice of question.choices) {
+        expect(choice).not.toHaveProperty('isCorrect');
+      }
+    }
+  });
+
+  it('rejects unauthenticated WebSocket connections', async () => {
+    const wsUrl = `ws://127.0.0.1:${serverPort}/api/study-rooms/ws`;
+    const ws = new WebSocket(wsUrl);
+
+    const statusCode = await new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        ws.terminate();
+        reject(new Error('Timed out waiting for WebSocket auth response'));
+      }, 3000);
+
+      ws.on('unexpected-response', (_request, response) => {
+        clearTimeout(timer);
+        resolve(response.statusCode ?? 0);
+        ws.terminate();
+      });
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      ws.on('open', () => {
+        clearTimeout(timer);
+        ws.close();
+        reject(new Error('Unauthenticated WebSocket unexpectedly connected'));
+      });
+    });
+
+    expect(statusCode).toBe(401);
   });
 
   it('handles real-time multi-peer WebSocket interaction (strokes, chat, cursors, questions, webrtc relay)', async () => {
     const wsUrl = `ws://127.0.0.1:${serverPort}/api/study-rooms/ws`;
 
     // Connect Host (Marie)
-    const hostWs = new WebSocket(wsUrl);
+    const hostWs = new WebSocket(wsUrl, {
+      headers: { Cookie: hostCookie },
+    });
     const hostReceived: any[] = [];
     hostWs.on('message', (data) => {
       hostReceived.push(JSON.parse(data.toString()));
@@ -194,8 +249,6 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
       JSON.stringify({
         type: 'JOIN_ROOM',
         roomIdOrCode: createdRoomCode,
-        userId: hostUserId,
-        userName: 'Professor Marie Curie',
       })
     );
 
@@ -204,7 +257,9 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
     expect(hostReceived.some((m) => m.type === 'ROOM_STATE')).toBe(true);
 
     // Connect Peer (Pierre)
-    const peerWs = new WebSocket(wsUrl);
+    const peerWs = new WebSocket(wsUrl, {
+      headers: { Cookie: peerCookie },
+    });
     const peerReceived: any[] = [];
     peerWs.on('message', (data) => {
       peerReceived.push(JSON.parse(data.toString()));
@@ -220,15 +275,25 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
       JSON.stringify({
         type: 'JOIN_ROOM',
         roomIdOrCode: createdRoomId,
-        userId: peerUserId,
-        userName: 'Pierre Curie',
+        // Malicious clients may send stale identity fields; the server must
+        // derive the participant from the authenticated cookie instead.
+        userId: hostUserId,
+        userName: 'Spoofed Host',
       })
     );
 
     await new Promise((r) => setTimeout(r, 200));
 
-    // Marie should receive PARTICIPANT_JOINED
-    expect(hostReceived.some((m) => m.type === 'PARTICIPANT_JOINED' && m.participant.userId === peerUserId)).toBe(true);
+    // Marie should see Pierre's real identity, never the spoofed host identity.
+    expect(
+      hostReceived.some(
+        (m) =>
+          m.type === 'PARTICIPANT_JOINED' &&
+          m.participant.userId === peerUserId &&
+          m.participant.role === 'participant' &&
+          m.participant.userName === 'Pierre Curie'
+      )
+    ).toBe(true);
 
     // Marie draws a stroke on the whiteboard
     const sampleStroke = {
@@ -279,6 +344,25 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
 
     await new Promise((r) => setTimeout(r, 200));
     expect(peerReceived.some((m) => m.type === 'QUESTION_SYNC' && m.questionIndex === 1)).toBe(true);
+
+    // A participant must not be able to control the host's question flow.
+    peerWs.send(
+      JSON.stringify({
+        type: 'SELECT_QUESTION',
+        roomId: createdRoomId,
+        questionIndex: 0,
+      })
+    );
+
+    await new Promise((r) => setTimeout(r, 200));
+    expect(
+      peerReceived.some(
+        (m) => m.type === 'ERROR' && m.message.includes('Only the room host')
+      )
+    ).toBe(true);
+    expect(
+      hostReceived.some((m) => m.type === 'QUESTION_SYNC' && m.questionIndex === 0)
+    ).toBe(false);
 
     // Peer sends a chat message
     peerWs.send(
@@ -335,6 +419,22 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
       )
     ).toBe(true);
 
+    // Pierre must not be able to clear the shared whiteboard.
+    peerWs.send(
+      JSON.stringify({
+        type: 'WB_CLEAR',
+        roomId: createdRoomId,
+      })
+    );
+
+    await new Promise((r) => setTimeout(r, 200));
+    expect(
+      peerReceived.some(
+        (m) => m.type === 'ERROR' && m.message.includes('Only the room host')
+      )
+    ).toBe(true);
+    expect(peerReceived.some((m) => m.type === 'WB_CLEAR_BROADCAST')).toBe(false);
+
     // Host clears whiteboard
     hostWs.send(
       JSON.stringify({
@@ -383,6 +483,7 @@ describe('Milestone 18: Collaborative Study Rooms & WebRTC Interactive Whiteboar
     const activeRes = await app.inject({
       method: 'GET',
       url: '/api/study-rooms/active',
+      headers: { cookie: hostCookie },
     });
     const activeBody = JSON.parse(activeRes.payload);
     expect(activeBody.data.some((r: any) => r.id === createdRoomId)).toBe(false);

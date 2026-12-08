@@ -17,4 +17,6 @@ export * from './flashcards';
 export * from './lms';
 export * from './study-rooms';
 export * from './passkeys';
+export * from './revoked-sessions';
+export * from './password-reset-tokens';
 export * from './relations';

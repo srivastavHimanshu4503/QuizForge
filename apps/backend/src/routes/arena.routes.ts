@@ -1,4 +1,4 @@
-import { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { WebSocket } from 'ws';
 import {
   createArenaSessionSchema,
@@ -10,11 +10,17 @@ import {
 import { arenaService, ArenaError } from '../services/arena.service';
 import { AUTH_COOKIE_NAME } from '../plugins/auth.plugin';
 import { verifyToken } from '../utils/token';
+import {
+  getArenaParticipantCookieName,
+  getArenaParticipantCookieOptions,
+  signArenaParticipantToken,
+  verifyArenaParticipantToken,
+} from '../utils/arena-participant-token';
 
-async function getOptionalUserId(request: any): Promise<string | undefined> {
+async function getOptionalUserId(request: FastifyRequest): Promise<string | undefined> {
   const token =
     request.cookies?.[AUTH_COOKIE_NAME] ||
-    (typeof request.headers?.authorization === 'string' &&
+    (typeof request.headers.authorization === 'string' &&
     request.headers.authorization.startsWith('Bearer ')
       ? request.headers.authorization.slice(7)
       : undefined);
@@ -26,6 +32,24 @@ async function getOptionalUserId(request: any): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+async function getRequestParticipantId(
+  request: FastifyRequest,
+  pin: string
+): Promise<string | undefined> {
+  const token = request.cookies?.[getArenaParticipantCookieName(pin)];
+  const payload = await verifyArenaParticipantToken(token, pin);
+  return payload?.participantId;
+}
+
+async function getRequestArenaAccess(request: FastifyRequest, pin: string) {
+  const [userId, participantId] = await Promise.all([
+    getOptionalUserId(request),
+    getRequestParticipantId(request, pin),
+  ]);
+
+  return arenaService.getArenaAccess(pin, { userId, participantId });
 }
 
 // In-Memory Real-Time Room Registry
@@ -44,8 +68,46 @@ export function broadcastToRoom(pin: string, message: ArenaWsServerMessage) {
 
 export const arenaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // WebSocket endpoint for real-time live events
-  app.get('/ws', { websocket: true }, (socket: WebSocket /*, req */) => {
+  app.get('/ws', { websocket: true }, (socket: WebSocket, request: FastifyRequest) => {
     let currentPin: string | null = null;
+    let currentParticipantId: string | null = null;
+
+    const socketUserPromise = (async () => {
+      const token = request.cookies?.[AUTH_COOKIE_NAME];
+      if (!token) return undefined;
+      const payload = await verifyToken(token);
+      return payload?.sub;
+    })();
+
+    const removeFromCurrentRoom = () => {
+      if (currentPin && roomSockets.has(currentPin)) {
+        roomSockets.get(currentPin)!.delete(socket);
+        if (roomSockets.get(currentPin)!.size === 0) {
+          roomSockets.delete(currentPin);
+        }
+      }
+      currentPin = null;
+      currentParticipantId = null;
+    };
+
+    const requireCurrentPin = (pin: string) => {
+      if (!currentPin || currentPin !== pin.trim()) {
+        throw new ArenaError(
+          'Join this arena before sending commands.',
+          403,
+          'ARENA_NOT_JOINED'
+        );
+      }
+      return currentPin;
+    };
+
+    const requireHostUser = async () => {
+      const userId = await socketUserPromise;
+      if (!userId) {
+        throw new ArenaError('Authentication required for host controls.', 401, 'UNAUTHORIZED');
+      }
+      return userId;
+    };
 
     socket.on('message', async (rawMsg: string | Buffer) => {
       try {
@@ -57,65 +119,109 @@ export const arenaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           return;
         }
 
-        if (msg.type === 'JOIN' || msg.type === 'HOST_CONNECT') {
+        if (msg.type === 'JOIN') {
           const pin = msg.pin.trim();
+          const userId = await socketUserPromise;
+          const participantId = await getRequestParticipantId(request, pin);
+          const access = await arenaService.getArenaAccess(pin, {
+            userId,
+            participantId,
+          });
+
+          if (!access?.participantId) {
+            throw new ArenaError(
+              'A valid participant session is required to join this arena.',
+              401,
+              'INVALID_PARTICIPANT_SESSION'
+            );
+          }
+
+          removeFromCurrentRoom();
+          currentPin = pin;
+          currentParticipantId = access.participantId;
+          if (!roomSockets.has(pin)) {
+            roomSockets.set(pin, new Set());
+          }
+          roomSockets.get(pin)!.add(socket);
+
+          const state = await arenaService.getArenaState(pin, userId);
+          socket.send(JSON.stringify({ type: 'STATE_UPDATE', state }));
+          return;
+        }
+
+        if (msg.type === 'HOST_CONNECT') {
+          const userId = await requireHostUser();
+          const pin = msg.pin.trim();
+          const access = await arenaService.getArenaAccess(pin, { userId });
+
+          if (!access?.isHost) {
+            throw new ArenaError('Only the game host can connect as host.', 403, 'FORBIDDEN');
+          }
+
+          removeFromCurrentRoom();
           currentPin = pin;
           if (!roomSockets.has(pin)) {
             roomSockets.set(pin, new Set());
           }
           roomSockets.get(pin)!.add(socket);
 
-          // Send current state immediately
-          const state = await arenaService.getArenaState(pin);
+          const state = await arenaService.getArenaState(pin, userId);
           socket.send(JSON.stringify({ type: 'STATE_UPDATE', state }));
           return;
         }
 
         if (msg.type === 'HOST_START_GAME') {
-          const pin = msg.pin.trim();
-          const state = await arenaService.getArenaState(pin);
-          await arenaService.startGame(state.hostId, pin);
-          const updatedState = await arenaService.getArenaState(pin);
-          broadcastToRoom(pin, { type: 'STATE_UPDATE', state: updatedState });
+          const userId = await requireHostUser();
+          const pin = requireCurrentPin(msg.pin);
+          const state = await arenaService.startGame(userId, pin);
+          broadcastToRoom(pin, { type: 'STATE_UPDATE', state });
           return;
         }
 
         if (msg.type === 'SUBMIT_ANSWER') {
+          const pin = requireCurrentPin(msg.pin);
+          if (!currentParticipantId) {
+            throw new ArenaError(
+              'Only joined participants can submit answers.',
+              403,
+              'PARTICIPANT_REQUIRED'
+            );
+          }
+
           const res = await arenaService.submitAnswer(
-            msg.pin.trim(),
-            msg.participantId,
+            pin,
+            currentParticipantId,
             msg.questionId,
-            msg.selectedChoiceId,
-            msg.responseTimeMs
+            msg.selectedChoiceId
           );
 
-          broadcastToRoom(msg.pin.trim(), {
+          broadcastToRoom(pin, {
             type: 'PLAYER_ANSWERED',
-            participantId: msg.participantId,
+            participantId: currentParticipantId,
             totalAnswered: res.totalAnswers,
             totalPlayers: res.totalPlayers,
           });
 
-          // If all participants have answered, automatically end question early!
           if (res.allAnswered) {
-            const state = await arenaService.getArenaState(msg.pin.trim());
-            const endState = await arenaService.endQuestion(state.hostId, msg.pin.trim());
-            broadcastToRoom(msg.pin.trim(), { type: 'STATE_UPDATE', state: endState });
+            const endState = await arenaService.endQuestionAfterAllAnswered(pin);
+            broadcastToRoom(pin, { type: 'STATE_UPDATE', state: endState });
           }
           return;
         }
 
         if (msg.type === 'HOST_END_QUESTION') {
-          const state = await arenaService.getArenaState(msg.pin.trim());
-          const endState = await arenaService.endQuestion(state.hostId, msg.pin.trim());
-          broadcastToRoom(msg.pin.trim(), { type: 'STATE_UPDATE', state: endState });
+          const userId = await requireHostUser();
+          const pin = requireCurrentPin(msg.pin);
+          const state = await arenaService.endQuestion(userId, pin);
+          broadcastToRoom(pin, { type: 'STATE_UPDATE', state });
           return;
         }
 
         if (msg.type === 'HOST_NEXT_QUESTION') {
-          const state = await arenaService.getArenaState(msg.pin.trim());
-          const nextState = await arenaService.nextQuestionOrFinish(state.hostId, msg.pin.trim());
-          broadcastToRoom(msg.pin.trim(), { type: 'STATE_UPDATE', state: nextState });
+          const userId = await requireHostUser();
+          const pin = requireCurrentPin(msg.pin);
+          const state = await arenaService.nextQuestionOrFinish(userId, pin);
+          broadcastToRoom(pin, { type: 'STATE_UPDATE', state });
           return;
         }
       } catch (err: any) {
@@ -129,14 +235,7 @@ export const arenaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
     });
 
-    socket.on('close', () => {
-      if (currentPin && roomSockets.has(currentPin)) {
-        roomSockets.get(currentPin)!.delete(socket);
-        if (roomSockets.get(currentPin)!.size === 0) {
-          roomSockets.delete(currentPin);
-        }
-      }
-    });
+    socket.on('close', removeFromCurrentRoom);
   });
 
   // REST Endpoints
@@ -205,6 +304,16 @@ export const arenaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         totalPlayers: state.participants.length,
       });
 
+      const participantToken = await signArenaParticipantToken(
+        session.pin,
+        participant.id
+      );
+      reply.setCookie(
+        getArenaParticipantCookieName(session.pin),
+        participantToken,
+        getArenaParticipantCookieOptions()
+      );
+
       return reply.status(200).send({
         success: true,
         data: {
@@ -229,6 +338,17 @@ export const arenaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // 3. Get arena state
   app.get<{ Params: { pin: string } }>('/:pin/state', async (request, reply) => {
     try {
+      const access = await getRequestArenaAccess(request, request.params.pin);
+      if (!access) {
+        return reply.status(401).send({
+          success: false,
+          error: {
+            code: 'ARENA_ACCESS_REQUIRED',
+            message: 'Join the arena or sign in as its host to view this session.',
+          },
+        });
+      }
+
       const userId = await getOptionalUserId(request);
       const state = await arenaService.getArenaState(request.params.pin, userId);
       return reply.status(200).send({
@@ -285,24 +405,33 @@ export const arenaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         });
       }
 
+      const access = await getRequestArenaAccess(request, request.params.pin);
+      if (!access?.participantId) {
+        return reply.status(401).send({
+          success: false,
+          error: {
+            code: 'INVALID_PARTICIPANT_SESSION',
+            message: 'A valid participant session is required to submit answers.',
+          },
+        });
+      }
+
       const res = await arenaService.submitAnswer(
         parsed.data.pin,
-        parsed.data.participantId,
+        access.participantId,
         parsed.data.questionId,
-        parsed.data.selectedChoiceId,
-        parsed.data.responseTimeMs
+        parsed.data.selectedChoiceId
       );
 
       broadcastToRoom(request.params.pin, {
         type: 'PLAYER_ANSWERED',
-        participantId: parsed.data.participantId,
+        participantId: access.participantId,
         totalAnswered: res.totalAnswers,
         totalPlayers: res.totalPlayers,
       });
 
       if (res.allAnswered) {
-        const state = await arenaService.getArenaState(request.params.pin);
-        const endState = await arenaService.endQuestion(state.hostId, request.params.pin);
+        const endState = await arenaService.endQuestionAfterAllAnswered(request.params.pin);
         broadcastToRoom(request.params.pin, { type: 'STATE_UPDATE', state: endState });
       }
 

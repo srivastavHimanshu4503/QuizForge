@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import fs from 'fs';
 import path from 'path';
+import vm from 'node:vm';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../app';
 import { db } from '../db';
@@ -10,6 +11,7 @@ import { questions } from '../db/schema/questions';
 import { choices } from '../db/schema/choices';
 import { quizAttempts } from '../db/schema/attempts';
 import { flashcardDecks, flashcardCards } from '../db/schema/flashcards';
+import { clearPrivateClientData } from '@quiz-forge/shared';
 
 describe('Milestone 13: Offline-First PWA, Service Worker Cache & Background Sync', () => {
   let app: FastifyInstance;
@@ -142,6 +144,87 @@ describe('Milestone 13: Offline-First PWA, Service Worker Cache & Background Syn
       expect(swContent).toContain('addEventListener(\'activate\'');
       expect(swContent).toContain('addEventListener(\'fetch\'');
       expect(swContent).toContain('caches.open');
+    });
+
+    it('bypasses the service worker cache for authenticated API requests', () => {
+      const swPath = path.resolve(__dirname, '../../../frontend/public/sw.js');
+      const swContent = fs.readFileSync(swPath, 'utf-8');
+      const listeners: Record<string, (event: any) => void> = {};
+      const cache = {
+        open: vi.fn(),
+        match: vi.fn(),
+        put: vi.fn(),
+        keys: vi.fn(),
+        delete: vi.fn(),
+      };
+
+      const context = {
+        self: {
+          addEventListener: (type: string, listener: (event: any) => void) => {
+            listeners[type] = listener;
+          },
+          skipWaiting: vi.fn(),
+          clients: { claim: vi.fn() },
+        },
+        caches: cache,
+        fetch: vi.fn(),
+        URL,
+      };
+
+      vm.runInNewContext(swContent, context);
+
+      const respondWith = vi.fn();
+      listeners.fetch!({
+        request: {
+          method: 'GET',
+          url: 'https://learn.example.com/api/auth/me',
+          mode: 'same-origin',
+          headers: { get: () => null },
+        },
+        respondWith,
+        waitUntil: vi.fn(),
+      });
+
+      expect(respondWith).not.toHaveBeenCalled();
+      expect(cache.match).not.toHaveBeenCalled();
+      expect(cache.open).not.toHaveBeenCalled();
+    });
+
+    it('clears private caches and local storage on logout', async () => {
+      const deleteCache = vi.fn().mockResolvedValue(true);
+      vi.stubGlobal('caches', {
+        keys: vi
+          .fn()
+          .mockResolvedValue(['quizforge-v1', 'quizforge-v2', 'unrelated-cache']),
+        delete: deleteCache,
+      });
+
+      const values = new Map<string, string>([
+        ['quizforge_attempt_123', '{}'],
+        ['arena_part_123456', 'participant-id'],
+        ['color-scheme', 'dark'],
+      ]);
+      const storage = {
+        get length() {
+          return values.size;
+        },
+        key: (index: number) => Array.from(values.keys())[index] ?? null,
+        removeItem: (key: string) => values.delete(key),
+      };
+      vi.stubGlobal('localStorage', storage);
+
+      try {
+        await clearPrivateClientData();
+
+        expect(deleteCache).toHaveBeenCalledWith('quizforge-v1');
+        expect(deleteCache).toHaveBeenCalledWith('quizforge-v2');
+        expect(deleteCache).not.toHaveBeenCalledWith('unrelated-cache');
+        expect(values.has('quizforge_attempt_123')).toBe(false);
+        expect(values.has('arena_part_123456')).toBe(false);
+        expect(values.get('color-scheme')).toBe('dark');
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('verifies PWA vector icon exists', () => {

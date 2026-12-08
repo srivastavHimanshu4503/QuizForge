@@ -28,8 +28,12 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:4000',
+        // Overridable so browser tests can target an isolated backend instance.
+        target: process.env.API_PROXY_TARGET || 'http://localhost:4000',
         changeOrigin: true,
+        // Forward WebSocket upgrades for Arena and Study Room realtime channels,
+        // matching the production Nginx gateway.
+        ws: true,
       },
     },
   },

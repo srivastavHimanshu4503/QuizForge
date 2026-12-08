@@ -1,7 +1,7 @@
 import { eq, and, inArray, desc } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { db } from '../db/index';
-import { quizzes, questions, choices, quizAttempts, codeQuizzes, quizAssignments } from '../db/schema/index';
+import { quizzes, questions, choices, quizAttempts, attemptAnswers, codeQuizzes, quizAssignments } from '../db/schema/index';
 import { aiService } from './ai/ai.service';
 import { shuffleArray } from '../utils/shuffle';
 import {
@@ -27,6 +27,19 @@ export class QuizError extends Error {
     super(message);
     this.name = 'QuizError';
   }
+}
+
+/**
+ * Whether `userId` may reuse a quiz's questions in their own classroom
+ * assignment, study room, or arena: they own it, or its creator explicitly
+ * published it with a share link. Note that newly generated quizzes default
+ * to status 'published' without a share code, so status alone is not enough.
+ */
+export function canReuseQuiz(
+  quiz: { userId: string; status: string; shareCode: string | null },
+  userId: string
+): boolean {
+  return quiz.userId === userId || (quiz.status === 'published' && Boolean(quiz.shareCode));
 }
 
 export class QuizService {
@@ -278,7 +291,146 @@ export class QuizService {
       shareCode: quiz.shareCode,
       createdAt: quiz.createdAt,
       questions: studioQuestions,
+      isLocked: this.getStructureLock(userId, quizId, database).isLocked,
     };
+  }
+
+  /**
+   * A quiz's questions are locked once any attempt depends on them: another
+   * user's attempt, any completed attempt, or any saved answer. Only the
+   * creator's own untouched in-progress attempts (such as the one created
+   * with the quiz) are editable; they are rebased onto the new questions.
+   */
+  private getStructureLock(
+    userId: string,
+    quizId: string,
+    database = db
+  ): { isLocked: boolean; editableAttemptIds: string[] } {
+    const existingAttempts = database
+      .select({
+        id: quizAttempts.id,
+        userId: quizAttempts.userId,
+        status: quizAttempts.status,
+      })
+      .from(quizAttempts)
+      .where(eq(quizAttempts.quizId, quizId))
+      .all();
+
+    const hasProtectedAttempt = existingAttempts.some(
+      (attempt) => attempt.userId !== userId || attempt.status !== 'in_progress'
+    );
+    const editableAttemptIds = existingAttempts.map((attempt) => attempt.id);
+
+    if (hasProtectedAttempt) {
+      return { isLocked: true, editableAttemptIds };
+    }
+
+    if (editableAttemptIds.length > 0) {
+      const existingAnswer = database
+        .select({ id: attemptAnswers.id })
+        .from(attemptAnswers)
+        .where(inArray(attemptAnswers.attemptId, editableAttemptIds))
+        .get();
+      if (existingAnswer) {
+        return { isLocked: true, editableAttemptIds };
+      }
+    }
+
+    return { isLocked: false, editableAttemptIds };
+  }
+
+  /**
+   * Copies a quiz's questions into a new, editable draft owned by the same
+   * user. Used to revise a quiz whose questions are locked by attempts; the
+   * original and its results stay untouched. Share settings are not copied,
+   * so the draft is private until the author publishes it.
+   */
+  async duplicateQuiz(
+    userId: string,
+    quizId: string,
+    database = db
+  ): Promise<{ quizId: string }> {
+    const quiz = database
+      .select()
+      .from(quizzes)
+      .where(and(eq(quizzes.id, quizId), eq(quizzes.userId, userId)))
+      .get();
+
+    if (!quiz) {
+      throw new QuizError(
+        'Quiz not found or you do not have permission to copy it.',
+        404,
+        'QUIZ_NOT_FOUND'
+      );
+    }
+
+    const sourceQuestions = database
+      .select()
+      .from(questions)
+      .where(eq(questions.quizId, quizId))
+      .all()
+      .sort((a, b) => a.questionOrder - b.questionOrder);
+
+    const sourceChoices =
+      sourceQuestions.length > 0
+        ? database
+            .select()
+            .from(choices)
+            .where(inArray(choices.questionId, sourceQuestions.map((q) => q.id)))
+            .all()
+        : [];
+
+    const newQuizId = crypto.randomUUID();
+    const copySuffix = ' (copy)';
+    const topic = quiz.topic.slice(0, 255 - copySuffix.length) + copySuffix;
+
+    database.transaction((tx) => {
+      tx.insert(quizzes)
+        .values({
+          id: newQuizId,
+          userId,
+          topic,
+          difficulty: quiz.difficulty,
+          questionCount: sourceQuestions.length,
+          aiModel: quiz.aiModel,
+          status: 'draft',
+          isPublic: 0,
+          isAdaptive: quiz.isAdaptive,
+          shareCode: null,
+        })
+        .run();
+
+      for (const q of sourceQuestions) {
+        const newQuestionId = crypto.randomUUID();
+        tx.insert(questions)
+          .values({
+            id: newQuestionId,
+            quizId: newQuizId,
+            questionOrder: q.questionOrder,
+            questionText: q.questionText,
+            correctChoiceId: q.correctChoiceId,
+            explanation: q.explanation,
+            difficultyTier: q.difficultyTier,
+            difficultyParam: q.difficultyParam,
+            discriminationParam: q.discriminationParam,
+          })
+          .run();
+
+        const choiceRows = sourceChoices
+          .filter((c) => c.questionId === q.id)
+          .map((c) => ({
+            id: crypto.randomUUID(),
+            questionId: newQuestionId,
+            choiceId: c.choiceId,
+            optionText: c.optionText,
+          }));
+        if (choiceRows.length > 0) {
+          tx.insert(choices).values(choiceRows).run();
+        }
+      }
+    });
+
+    return { quizId: newQuizId };
   }
 
   async updateQuizStudio(
@@ -306,6 +458,18 @@ export class QuizService {
     }
 
     const data = updateQuizStudioSchema.parse(input);
+
+    // Structural edits would rewrite question IDs referenced by attempts.
+    const { isLocked, editableAttemptIds } = this.getStructureLock(userId, quizId, database);
+    if (isLocked) {
+      throw new QuizError(
+        'Learners have already taken this quiz, so its questions are locked to protect their results. Create an editable copy to make changes.',
+        409,
+        'QUIZ_HAS_ATTEMPTS'
+      );
+    }
+
+    const updatedQuestionIds: string[] = [];
 
     database.transaction((tx) => {
       // 1. Update quiz table metadata
@@ -335,6 +499,7 @@ export class QuizService {
       // 3. Insert updated questions and choices
       data.questions.forEach((q, index) => {
         const questionId = q.id || crypto.randomUUID();
+        updatedQuestionIds.push(questionId);
         tx.insert(questions)
           .values({
             id: questionId,
@@ -354,6 +519,18 @@ export class QuizService {
         }));
         tx.insert(choices).values(choiceRows).run();
       });
+
+      // Rebase the creator's own untouched in-progress attempt(s) onto the
+      // replacement question IDs. Learner attempts are protected above.
+      if (editableAttemptIds.length > 0) {
+        tx.update(quizAttempts)
+          .set({
+            shuffledOrder: updatedQuestionIds,
+            totalQuestions: updatedQuestionIds.length,
+          })
+          .where(inArray(quizAttempts.id, editableAttemptIds))
+          .run();
+      }
     });
 
     return this.getQuizStudioPayload(userId, quizId, database);

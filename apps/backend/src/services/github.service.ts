@@ -236,6 +236,52 @@ export class GitHubService {
     return (ext && map[ext]) || 'text';
   }
 
+  /**
+   * The server may hold a GITHUB_TOKEN with access to private repositories. Users
+   * must not be able to read those through the quiz generator, so only public
+   * repositories are accepted. A private repo gets the same answer as a missing one.
+   */
+  private async assertPublicRepo(owner: string, repo: string, headers: Record<string, string>) {
+    let res: Response;
+    try {
+      res = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers });
+    } catch (err: unknown) {
+      throw new GitHubServiceError(
+        `Network error accessing GitHub API: ${err instanceof Error ? err.message : String(err)}`,
+        'GITHUB_NETWORK_ERROR',
+        502,
+        err
+      );
+    }
+
+    if (res.status === 403 || res.status === 429) {
+      throw new GitHubServiceError(
+        'GitHub API rate limit exceeded. Please configure GITHUB_TOKEN in .env or try again later.',
+        'GITHUB_RATE_LIMIT',
+        429
+      );
+    }
+
+    const notFound = new GitHubServiceError(
+      `Repository '${owner}/${repo}' was not found or is not public.`,
+      'REPO_NOT_FOUND',
+      404
+    );
+    if (res.status === 404) throw notFound;
+    if (!res.ok) {
+      throw new GitHubServiceError(
+        `Failed to fetch GitHub repository: ${res.statusText}`,
+        'GITHUB_API_ERROR',
+        res.status
+      );
+    }
+
+    const meta = (await res.json()) as { private?: boolean; visibility?: string };
+    if (meta.private !== false || (meta.visibility && meta.visibility !== 'public')) {
+      throw notFound;
+    }
+  }
+
   async fetchRepoContext(
     url: string,
     options?: {
@@ -244,7 +290,10 @@ export class GitHubService {
       subfolder?: string;
     }
   ): Promise<RepoContext> {
-    const { owner, repo, branch: requestedBranch, subfolder } = this.parseGitHubUrl(url);
+    const parsed = this.parseGitHubUrl(url);
+    const { owner, repo, branch: requestedBranch } = parsed;
+    // An explicit subfolder from the form wins over one embedded in the URL.
+    const subfolder = options?.subfolder?.trim().replace(/^\/+|\/+$/g, '') || parsed.subfolder;
     const maxFiles = options?.maxFiles ?? 6;
     const maxTotalBytes = options?.maxTotalBytes ?? 15000; // ~15KB safe token budget (approx 3,500 - 4,000 tokens)
 
@@ -256,6 +305,8 @@ export class GitHubService {
     if (env.GITHUB_TOKEN && env.GITHUB_TOKEN.trim().length > 0 && !env.GITHUB_TOKEN.startsWith('ghp_your_')) {
       headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
     }
+
+    await this.assertPublicRepo(owner, repo, headers);
 
     // Determine target branch (try requested or 'main' or 'master')
     let activeBranch = requestedBranch || 'main';

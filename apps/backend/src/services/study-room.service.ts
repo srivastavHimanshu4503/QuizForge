@@ -1,4 +1,4 @@
-import { eq, or, desc } from 'drizzle-orm';
+import { eq, or, desc, and } from 'drizzle-orm';
 import { db } from '../db/index';
 import {
   studyRooms,
@@ -12,6 +12,7 @@ import {
   CreateStudyRoomInput,
   StudyRoomDto,
 } from '@quiz-forge/shared';
+import { canReuseQuiz } from './quiz.service';
 
 export class StudyRoomError extends Error {
   constructor(
@@ -52,13 +53,23 @@ export class StudyRoomService {
     let quizTitle: string | null = null;
     if (input.quizId) {
       const quiz = database
-        .select({ id: quizzes.id, topic: quizzes.topic })
+        .select({
+          id: quizzes.id,
+          topic: quizzes.topic,
+          userId: quizzes.userId,
+          status: quizzes.status,
+          shareCode: quizzes.shareCode,
+        })
         .from(quizzes)
         .where(eq(quizzes.id, input.quizId))
         .get();
 
-      if (!quiz) {
-        throw new StudyRoomError('Quiz not found', 404, 'QUIZ_NOT_FOUND');
+      if (!quiz || !canReuseQuiz(quiz, hostUserId)) {
+        throw new StudyRoomError(
+          'Quiz not found or you do not have permission to attach it.',
+          404,
+          'QUIZ_NOT_FOUND'
+        );
       }
       quizTitle = quiz.topic;
     }
@@ -114,6 +125,37 @@ export class StudyRoomService {
     };
   }
 
+  async ensureRoomMembership(
+    roomId: string,
+    userId: string,
+    role: 'host' | 'participant' = 'participant',
+    database = db
+  ): Promise<void> {
+    const existing = database
+      .select({ id: studyRoomMembers.id })
+      .from(studyRoomMembers)
+      .where(
+        and(
+          eq(studyRoomMembers.roomId, roomId),
+          eq(studyRoomMembers.userId, userId)
+        )
+      )
+      .get();
+
+    if (existing) return;
+
+    database
+      .insert(studyRoomMembers)
+      .values({
+        id: crypto.randomUUID(),
+        roomId,
+        userId,
+        role,
+        joinedAt: new Date().toISOString(),
+      })
+      .run();
+  }
+
   async getRoom(roomIdOrCode: string, database = db): Promise<StudyRoomDto> {
     const upper = roomIdOrCode.trim().toUpperCase();
     const room = database
@@ -164,7 +206,6 @@ export class StudyRoomService {
             choices: cList.map((c) => ({
               id: c.id,
               choiceText: c.optionText,
-              isCorrect: c.choiceId === q.correctChoiceId,
             })),
           };
         });

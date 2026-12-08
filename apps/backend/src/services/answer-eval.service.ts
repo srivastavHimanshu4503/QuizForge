@@ -129,7 +129,11 @@ export class AnswerEvaluationService {
         );
       }
 
-      evaluation = validated.data;
+      // The total is derived from the sub-scores rather than trusted from the model,
+      // so a manipulated or inconsistent response cannot inflate it.
+      const total =
+        validated.data.accuracy_score + validated.data.depth_score + validated.data.completeness_score;
+      evaluation = { ...validated.data, score: Math.min(10, Math.round(total * 100) / 100) };
     } catch (err: unknown) {
       if (err instanceof AnswerEvaluationError) throw err;
       if (err instanceof LLMProviderError) {
@@ -148,7 +152,22 @@ export class AnswerEvaluationService {
       );
     }
 
-    // 6. Idempotent Upsert in code_answers
+    // 6. The LLM call can take seconds; the attempt may have been submitted meanwhile.
+    // Re-check before writing so a finalized score cannot change afterwards.
+    const current = database
+      .select({ status: codeAttempts.status })
+      .from(codeAttempts)
+      .where(eq(codeAttempts.id, attemptId))
+      .get();
+    if (current?.status !== 'in_progress') {
+      throw new AnswerEvaluationError(
+        'Cannot modify answers on a completed attempt.',
+        400,
+        'ATTEMPT_ALREADY_COMPLETED'
+      );
+    }
+
+    // 7. Idempotent Upsert in code_answers
     const now = new Date().toISOString();
     const existing = database
       .select()
@@ -274,6 +293,16 @@ export class AnswerEvaluationService {
         'Code quiz attempt not found or unauthorized.',
         404,
         'ATTEMPT_NOT_FOUND'
+      );
+    }
+
+    // Results include the expected concepts (the grading rubric), so only show them
+    // once the attempt is final.
+    if (attempt.status !== 'completed') {
+      throw new AnswerEvaluationError(
+        'Results are available after the attempt is submitted.',
+        400,
+        'ATTEMPT_NOT_COMPLETED'
       );
     }
 

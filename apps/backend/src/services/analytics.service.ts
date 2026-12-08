@@ -7,6 +7,7 @@ import {
   quizzes,
   classrooms,
   classroomMembers,
+  quizAssignments,
 } from '../db/schema/index';
 import { quizService } from './quiz.service';
 import {
@@ -323,8 +324,16 @@ export class AnalyticsService {
       };
     }
 
-    // 3. Fetch completed attempts for all classroom students
-    const studentAttempts = database
+    // 3. Fetch completed attempts on this classroom's assignments. Students' own
+    // practice quizzes are private and are not shown to the teacher.
+    const assignmentIds = database
+      .select({ id: quizAssignments.id })
+      .from(quizAssignments)
+      .where(eq(quizAssignments.classroomId, classroomId))
+      .all()
+      .map((a) => a.id);
+
+    const studentAttempts = assignmentIds.length === 0 ? [] : database
       .select({
         attemptId: quizAttempts.id,
         userId: quizAttempts.userId,
@@ -339,6 +348,7 @@ export class AnalyticsService {
       .where(
         and(
           inArray(quizAttempts.userId, studentIds),
+          inArray(quizAttempts.assignmentId, assignmentIds),
           eq(quizAttempts.status, 'completed')
         )
       )

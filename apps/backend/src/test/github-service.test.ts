@@ -108,4 +108,58 @@ describe('GitHubService', () => {
       expect(service.detectComments('const a = 10;')).toBe(false);
     });
   });
+
+  describe('Repository fetching', () => {
+    function stubGitHub(repoMeta: Record<string, unknown> | number) {
+      const calls: string[] = [];
+      globalThis.fetch = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        calls.push(url);
+        if (url === 'https://api.github.com/repos/acme/app') {
+          return typeof repoMeta === 'number'
+            ? new Response('{}', { status: repoMeta })
+            : Response.json(repoMeta);
+        }
+        if (url.startsWith('https://api.github.com/repos/acme/app/git/trees/')) {
+          return Response.json({
+            tree: [
+              { path: 'packages/alpha/src/handler.ts', type: 'blob', size: 100 },
+              { path: 'packages/beta/src/handler.ts', type: 'blob', size: 100 },
+            ],
+          });
+        }
+        if (url.startsWith('https://raw.githubusercontent.com/acme/app/')) {
+          return new Response('// handler\nexport const x = 1;\n');
+        }
+        return new Response('not found', { status: 404 });
+      }) as typeof fetch;
+      return calls;
+    }
+
+    it('refuses private repositories even when the server token can read them', async () => {
+      const calls = stubGitHub({ private: true, visibility: 'private' });
+      await expect(service.fetchRepoContext('https://github.com/acme/app')).rejects.toMatchObject({
+        code: 'REPO_NOT_FOUND',
+        statusCode: 404,
+      });
+      expect(calls.some((u) => u.includes('/git/trees/') || u.includes('raw.githubusercontent'))).toBe(false);
+    });
+
+    it('reports a missing repository as not found', async () => {
+      stubGitHub(404);
+      await expect(service.fetchRepoContext('https://github.com/acme/app')).rejects.toMatchObject({
+        code: 'REPO_NOT_FOUND',
+      });
+    });
+
+    it('fetches public repositories and prefers the requested subfolder', async () => {
+      stubGitHub({ private: false, visibility: 'public' });
+      const ctx = await service.fetchRepoContext('https://github.com/acme/app', {
+        subfolder: '/packages/beta/',
+        maxFiles: 2,
+      });
+      expect(ctx.files.length).toBe(2);
+      expect(ctx.files[0]!.path).toBe('packages/beta/src/handler.ts');
+    });
+  });
 });

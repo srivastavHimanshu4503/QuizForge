@@ -32,10 +32,11 @@ export type JoinArenaInput = z.infer<typeof joinArenaSchema>;
 
 export const submitArenaAnswerSchema = z.object({
   pin: z.string().trim(),
-  participantId: z.string().uuid(),
   questionId: z.string().uuid(),
   selectedChoiceId: z.enum(['A', 'B', 'C', 'D']),
-  responseTimeMs: z.number().int().min(0),
+  // Ignored by the server, which measures response time itself. Still
+  // accepted so older clients that send it are not rejected.
+  responseTimeMs: z.number().int().min(0).optional(),
 });
 
 export type SubmitArenaAnswerInput = z.infer<typeof submitArenaAnswerSchema>;
@@ -83,7 +84,6 @@ export interface ArenaStateDto {
   quizTopic: string;
   pin: string;
   status: ArenaStatus;
-  hostId: string;
   isHost: boolean;
   participants: ArenaParticipantDto[];
   currentQuestion?: ArenaQuestionState | null;
@@ -93,15 +93,14 @@ export interface ArenaStateDto {
 }
 
 export type ArenaWsClientMessage =
-  | { type: 'JOIN'; pin: string; participantId: string }
-  | { type: 'HOST_CONNECT'; pin: string; hostId: string }
+  | { type: 'JOIN'; pin: string }
+  | { type: 'HOST_CONNECT'; pin: string }
   | {
       type: 'SUBMIT_ANSWER';
       pin: string;
-      participantId: string;
       questionId: string;
       selectedChoiceId: ChoiceId;
-      responseTimeMs: number;
+      responseTimeMs?: number;
     }
   | { type: 'HOST_START_GAME'; pin: string }
   | { type: 'HOST_NEXT_QUESTION'; pin: string }

@@ -241,6 +241,28 @@ export const quizRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     }
   });
 
+  // POST /api/quizzes/:quizId/duplicate (copy into an editable draft)
+  app.post<{ Params: { quizId: string } }>('/:quizId/duplicate', async (request, reply) => {
+    try {
+      const result = await quizService.duplicateQuiz(request.user!.id, request.params.quizId);
+      return reply.status(201).send({
+        success: true,
+        data: result,
+      });
+    } catch (err: unknown) {
+      if (err instanceof QuizError) {
+        return reply.status(err.statusCode).send({
+          success: false,
+          error: {
+            code: err.code,
+            message: err.message,
+          },
+        });
+      }
+      throw err;
+    }
+  });
+
   // POST /api/quizzes/:quizId/publish
   app.post<{ Params: { quizId: string } }>('/:quizId/publish', async (request, reply) => {
     try {

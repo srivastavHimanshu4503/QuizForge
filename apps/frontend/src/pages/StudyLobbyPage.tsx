@@ -26,9 +26,9 @@ export const StudyLobbyPage: React.FC = () => {
   const fetchRooms = () => {
     setIsLoading(true);
     apiClient
-      .get<{ success: boolean; data: StudyRoomDto[] }>('/api/study-rooms/active')
-      .then((res) => {
-        setActiveRooms(res.data || []);
+      .get<StudyRoomDto[]>('/api/study-rooms/active')
+      .then((rooms) => {
+        setActiveRooms(rooms || []);
       })
       .catch(() => {
         setActiveRooms([]);

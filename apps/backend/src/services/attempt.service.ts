@@ -23,6 +23,19 @@ export class AttemptError extends Error {
   }
 }
 
+/** Allowance for network latency and autosave debounce after the timer ends. */
+export const TIME_LIMIT_GRACE_MS = 25_000;
+
+export function isPastTimeLimit(
+  attempt: { startedAt: string; timeLimitMinutes: number | null },
+  now: number = Date.now()
+): boolean {
+  if (!attempt.timeLimitMinutes) return false;
+  const deadline =
+    new Date(attempt.startedAt).getTime() + attempt.timeLimitMinutes * 60_000 + TIME_LIMIT_GRACE_MS;
+  return now > deadline;
+}
+
 export class AttemptService {
   async getActiveAttempt(
     userId: string,
@@ -160,6 +173,16 @@ export class AttemptService {
         'Cannot modify answers on a completed or abandoned attempt.',
         400,
         'ATTEMPT_ALREADY_COMPLETED'
+      );
+    }
+
+    // Timed attempts stop accepting answer changes once the clock runs out.
+    // The learner can still submit; only answers saved in time are scored.
+    if (isPastTimeLimit(attempt)) {
+      throw new AttemptError(
+        'The time limit for this attempt has expired. Please submit your quiz.',
+        400,
+        'ATTEMPT_TIME_EXPIRED'
       );
     }
 
@@ -305,14 +328,7 @@ export class AttemptService {
     const nowTime = new Date(now).getTime();
     const durationSeconds = Math.max(0, Math.round((nowTime - startedTime) / 1000));
 
-    let timedOut = Boolean(isTimedOut);
-    if (attempt.timeLimitMinutes) {
-      const allowedMs = attempt.timeLimitMinutes * 60 * 1000;
-      const gracePeriodMs = 25000;
-      if (nowTime - startedTime > allowedMs + gracePeriodMs) {
-        timedOut = true;
-      }
-    }
+    const timedOut = Boolean(isTimedOut) || isPastTimeLimit(attempt, nowTime);
 
     const finalTabSwitches = Math.max(attempt.tabSwitchCount ?? 0, tabSwitchCount ?? 0);
 

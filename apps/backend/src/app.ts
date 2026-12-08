@@ -26,6 +26,17 @@ import { analyticsRoutes } from './routes/analytics.routes';
 import { lmsRoutes } from './routes/lms.routes';
 import { studyRoomRoutes } from './routes/study-room.routes';
 import { passkeyRoutes } from './routes/passkey.routes';
+import { testSupportRoutes } from './routes/test-support.routes';
+
+export function getAllowedCorsOrigins(
+  nodeEnv: 'development' | 'production' | 'test',
+  corsOrigin: string
+): string[] {
+  if (nodeEnv === 'production') {
+    return [corsOrigin];
+  }
+  return [corsOrigin, 'http://localhost:5173', 'http://127.0.0.1:5173'];
+}
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -47,7 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // CORS Configuration
   await app.register(cors, {
-    origin: [env.CORS_ORIGIN, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: getAllowedCorsOrigins(env.NODE_ENV, env.CORS_ORIGIN),
     credentials: true,
   });
 
@@ -107,6 +118,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(lmsRoutes, { prefix: '/api' });
   await app.register(studyRoomRoutes, { prefix: '/api/study-rooms' });
   await app.register(passkeyRoutes, { prefix: '/api/auth/passkey' });
+
+  // Browser-test helpers. Never registered outside the test environment.
+  if (env.NODE_ENV === 'test') {
+    await app.register(testSupportRoutes, { prefix: '/api/__test__' });
+  }
 
   // Global Error Handler
   app.setErrorHandler((error: FastifyError | Error, request, reply) => {

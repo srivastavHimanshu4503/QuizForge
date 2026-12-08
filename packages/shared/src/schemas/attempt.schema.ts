@@ -9,6 +9,12 @@ export const saveAnswerSchema = z.object({
   selectedChoiceId: choiceIdEnum.nullable(),
 });
 
+export const adaptiveAnswerSchema = z.object({
+  questionId: z.string().uuid('Question ID must be a UUID'),
+  selectedChoiceId: choiceIdEnum,
+});
+export type AdaptiveAnswerInput = z.infer<typeof adaptiveAnswerSchema>;
+
 export const activeAttemptSchema = z.object({
   attemptId: z.string().uuid(),
   quizId: z.string().uuid(),

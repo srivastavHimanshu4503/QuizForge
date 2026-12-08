@@ -10,7 +10,7 @@ services:
       - PORT=4000
       - HOST=0.0.0.0
       - DATABASE_URL=/app/data/quizforge.db
-      - JWT_SECRET=${JWT_SECRET:-quizforge-production-super-secret-jwt-key-min-32-chars}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a unique random value of at least 32 characters}
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost}
       - WEBAUTHN_RP_ID=${WEBAUTHN_RP_ID:-localhost}
       - WEBAUTHN_ORIGIN=${WEBAUTHN_ORIGIN:-http://localhost}
@@ -21,6 +21,10 @@ services:
       - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
       - NVIDIA_MODEL=${NVIDIA_MODEL:-meta/llama-3.3-70b-instruct}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - BREVO_API_KEY=${BREVO_API_KEY:-}
+      - EMAIL_FROM_ADDRESS=${EMAIL_FROM_ADDRESS:-}
+      - EMAIL_FROM_NAME=${EMAIL_FROM_NAME:-QuizForge}
+      - APP_BASE_URL=${APP_BASE_URL:-}
     volumes:
       - quizforge-data:/app/data
     ports:
