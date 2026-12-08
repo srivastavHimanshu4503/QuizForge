@@ -65,7 +65,6 @@ export const studyRoomDtoSchema = z.object({
             z.object({
               id: z.string(),
               choiceText: z.string(),
-              isCorrect: z.boolean().optional(),
             })
           ),
         })
@@ -87,7 +86,7 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 // WebSocket Message Schemas
 export type StudyRoomWsClientMessage =
-  | { type: 'JOIN_ROOM'; roomIdOrCode: string; userId: string; userName: string }
+  | { type: 'JOIN_ROOM'; roomIdOrCode: string }
   | { type: 'LEAVE_ROOM'; roomId: string }
   | { type: 'WB_STROKE'; roomId: string; stroke: WhiteboardStroke }
   | { type: 'WB_CLEAR'; roomId: string }

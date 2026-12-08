@@ -3,6 +3,15 @@ import { loginSchema, registerSchema } from '@quiz-forge/shared';
 import { authService, AuthError } from '../services/auth.service';
 import { AUTH_COOKIE_NAME, COOKIE_OPTIONS } from '../plugins/auth.plugin';
 import { generateCaptcha, verifyCaptcha } from '../utils/captcha';
+import { revokeToken } from '../utils/token';
+import { env } from '../config/env';
+
+// Per-IP limit for password login attempts, stricter than the global API
+// limit. Relaxed in tests, which log in many times from one address.
+const LOGIN_RATE_LIMIT = {
+  max: env.NODE_ENV === 'test' ? 1000 : 10,
+  timeWindow: '1 minute',
+};
 
 export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // GET /api/auth/captcha
@@ -50,7 +59,7 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   });
 
   // POST /api/auth/login
-  app.post('/login', async (request, reply) => {
+  app.post('/login', { config: { rateLimit: LOGIN_RATE_LIMIT } }, async (request, reply) => {
     const parseResult = loginSchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({
@@ -96,7 +105,14 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   });
 
   // POST /api/auth/logout
-  app.post('/logout', async (_request, reply) => {
+  app.post('/logout', async (request, reply) => {
+    // Revoke the server-side session, not just the browser cookie, so a
+    // captured token stops working immediately.
+    const token = request.cookies[AUTH_COOKIE_NAME];
+    if (token) {
+      await revokeToken(token);
+    }
+
     reply.clearCookie(AUTH_COOKIE_NAME, {
       path: '/',
       httpOnly: true,

@@ -26,15 +26,23 @@ export class PsychometricsService {
   /**
    * Computes comprehensive test-level and item-level psychometric statistics for a quiz.
    */
-  async getQuizPsychometrics(quizId: string, database = db): Promise<QuizPsychometricsDto> {
+  async getQuizPsychometrics(
+    quizId: string,
+    userId: string,
+    database = db
+  ): Promise<QuizPsychometricsDto> {
     const quiz = database
       .select()
       .from(quizzes)
-      .where(eq(quizzes.id, quizId))
+      .where(and(eq(quizzes.id, quizId), eq(quizzes.userId, userId)))
       .get();
 
     if (!quiz) {
-      throw new PsychometricsError('Quiz not found.', 404, 'QUIZ_NOT_FOUND');
+      throw new PsychometricsError(
+        'Quiz not found or you do not have permission to view its analytics.',
+        404,
+        'QUIZ_NOT_FOUND'
+      );
     }
 
     const quizQuestions = database

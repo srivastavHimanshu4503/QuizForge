@@ -12,16 +12,20 @@ import {
 import { eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import JSZip from 'jszip';
+import { registerTestUser } from './auth-test-utils';
 import {
   calculateCronbachAlpha,
   calculatePointBiserial,
   classifyDiscrimination,
   classifyReliability,
 } from '@quiz-forge/shared';
+import { scormService } from '../services/scorm.service';
 
 describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institutional Psychometrics', () => {
   let app: FastifyInstance;
   let userCookie: string;
+  let adminCookie: string;
+  let outsiderCookie: string;
   let teacherId: string;
   let testQuizId: string;
   let questionIds: string[] = [];
@@ -30,21 +34,32 @@ describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institut
     app = await buildApp();
     await app.ready();
 
-    // 1. Register teacher user
+    // 1. Provision teacher user through trusted test setup
     const teacherEmail = `educator_${Date.now()}@university.edu`;
-    const regRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: teacherEmail,
-        password: 'Password123!',
-        displayName: 'Prof. Ada Lovelace',
-        role: 'teacher',
-      },
+    const teacher = await registerTestUser(app, {
+      email: teacherEmail,
+      password: 'Password123!',
+      displayName: 'Prof. Ada Lovelace',
+      role: 'teacher',
     });
 
-    userCookie = regRes.headers['set-cookie'] as string;
-    teacherId = JSON.parse(regRes.payload).data.user.id;
+    userCookie = teacher.cookie;
+    teacherId = teacher.user.id;
+
+    const admin = await registerTestUser(app, {
+      email: `lms_admin_${Date.now()}@university.edu`,
+      password: 'Password123!',
+      displayName: 'LMS Administrator',
+      role: 'admin',
+    });
+    adminCookie = admin.cookie;
+
+    const outsider = await registerTestUser(app, {
+      email: `lms_outsider_${Date.now()}@university.edu`,
+      password: 'Password123!',
+      displayName: 'Unrelated User',
+    });
+    outsiderCookie = outsider.cookie;
 
     // 2. Seed a test quiz for LMS export and psychometric analysis
     testQuizId = crypto.randomUUID();
@@ -218,6 +233,58 @@ describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institut
       expect(tincan).toContain('http://projecttincan.com/tincan.xsd');
       expect(tincan).toContain('Distributed Systems Architecture');
     });
+
+    it('rejects SCORM exports for quizzes owned by another user', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/quizzes/${testQuizId}/export/scorm`,
+        headers: { cookie: outsiderCookie },
+      });
+
+      expect(res.statusCode).toBe(404);
+      const body = JSON.parse(res.payload);
+      expect(body.error.code).toBe('QUIZ_NOT_FOUND');
+    });
+
+    it('escapes quiz content embedded in the standalone HTML player', () => {
+      const payload = '</script><script>window.__quizforgeXss = 1;</script>';
+      const html = scormService.buildPlayerHtml(
+        {
+          quiz: {
+            id: crypto.randomUUID(),
+            topic: 'Unsafe <script>alert(1)</script>',
+            difficulty: 'hard',
+            questionCount: 1,
+          },
+          questions: [
+            {
+              id: crypto.randomUUID(),
+              order: 1,
+              text: payload,
+              correctChoiceId: 'A',
+              explanation: payload,
+              choices: [
+                { choiceId: 'A', text: payload },
+                { choiceId: 'B', text: 'Safe choice' },
+              ],
+            },
+          ],
+        },
+        {
+          scormVersion: '1.2',
+          passingScorePercentage: 70,
+          masteryStatusOnPassing: 'passed',
+          timeLimitMinutes: null,
+          includeExplanations: true,
+          trackInteractions: true,
+        }
+      );
+
+      expect(html).not.toContain(payload);
+      expect(html).not.toContain('window.__quizforgeXss = 1;</script>');
+      expect(html).toContain('\\u003c/script');
+      expect(html).toContain('function escapeHtml');
+    });
   });
 
   describe('Institutional Psychometrics & Cohort Analytics Engine', () => {
@@ -312,6 +379,18 @@ describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institut
       expect(data.scoreDistribution).toBeDefined();
       expect(data.recommendations.length).toBeGreaterThan(0);
     });
+
+    it('rejects psychometric analytics for quizzes owned by another user', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/quizzes/${testQuizId}/psychometrics`,
+        headers: { cookie: outsiderCookie },
+      });
+
+      expect(res.statusCode).toBe(404);
+      const body = JSON.parse(res.payload);
+      expect(body.error.code).toBe('QUIZ_NOT_FOUND');
+    });
   });
 
   describe('LTI 1.3 Advantage Platform Registration & Grade Passback', () => {
@@ -321,7 +400,7 @@ describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institut
       const res = await app.inject({
         method: 'POST',
         url: '/api/lti/platforms',
-        headers: { cookie: userCookie },
+        headers: { cookie: adminCookie },
         payload: {
           name: 'Harvard Canvas LMS',
           issuer: 'https://canvas.harvard.edu',
@@ -341,11 +420,32 @@ describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institut
       platformId = body.data.id;
     });
 
+    it('rejects non-admin LTI platform management', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/lti/platforms',
+        headers: { cookie: userCookie },
+        payload: {
+          name: 'Teacher Platform',
+          issuer: 'https://teacher.example.com',
+          clientId: 'teacher-client',
+          authEndpoint: 'https://teacher.example.com/auth',
+          tokenEndpoint: 'https://teacher.example.com/token',
+          keySetEndpoint: 'https://teacher.example.com/jwks',
+          deploymentId: 'deployment-1',
+        },
+      });
+
+      expect(res.statusCode).toBe(403);
+      const body = JSON.parse(res.payload);
+      expect(body.error.code).toBe('FORBIDDEN');
+    });
+
     it('lists registered LTI 1.3 platforms', async () => {
       const res = await app.inject({
         method: 'GET',
         url: '/api/lti/platforms',
-        headers: { cookie: userCookie },
+        headers: { cookie: adminCookie },
       });
 
       expect(res.statusCode).toBe(200);
@@ -353,14 +453,14 @@ describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institut
       expect(body.data.platforms.some((p: any) => p.id === platformId)).toBe(true);
     });
 
-    it('submits LTI 1.3 Advantage AGS Grade Passback to LMS LineItem URL', async () => {
+    it('reports LTI grade passback as not configured instead of faking delivery', async () => {
       // Find one of the completed attempts
       const attempt = db.select().from(quizAttempts).where(eq(quizAttempts.quizId, testQuizId)).get();
 
       const res = await app.inject({
         method: 'POST',
         url: '/api/lti/grade-passback',
-        headers: { cookie: userCookie },
+        headers: { cookie: adminCookie },
         payload: {
           attemptId: attempt!.id,
           score: 85,
@@ -372,13 +472,11 @@ describe('Milestone 17: Enterprise LMS Integration, SCORM/xAPI Export & Institut
         },
       });
 
-      expect(res.statusCode).toBe(200);
+      expect(res.statusCode).toBe(501);
       const body = JSON.parse(res.payload);
-      expect(body.success).toBe(true);
-      expect(body.data.scoreGiven).toBe(85);
-      expect(body.data.scoreMaximum).toBe(100);
-      expect(body.data.gradingProgress).toBe('FullyGraded');
-      expect(body.data.passbackTimestamp).toBeDefined();
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe('LTI_DELIVERY_NOT_CONFIGURED');
+      expect(body.error.message).toContain('No score was sent');
     });
   });
 });

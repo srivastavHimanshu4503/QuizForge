@@ -8,22 +8,14 @@ import { passkeyService, PasskeyError } from '../services/passkey.service';
 import { AUTH_COOKIE_NAME, COOKIE_OPTIONS } from '../plugins/auth.plugin';
 import { env } from '../config/env';
 
-function extractClientWebAuthnContext(request: { headers: Record<string, string | string[] | undefined> }) {
-  const originHeader = typeof request.headers.origin === 'string'
-    ? request.headers.origin
-    : (typeof request.headers.referer === 'string' ? new URL(request.headers.referer).origin : undefined);
-
-  let rpId: string | undefined = undefined;
-  if (originHeader) {
-    try {
-      const parsed = new URL(originHeader);
-      rpId = parsed.hostname;
-    } catch {
-      // ignore
-    }
-  }
-  return { origin: originHeader, rpId };
-}
+const WEBAUTHN_AUTH_CHALLENGE_COOKIE = 'quizforge_webauthn_auth_challenge';
+const WEBAUTHN_AUTH_CHALLENGE_COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: env.NODE_ENV === 'production',
+  sameSite: 'strict' as const,
+  path: '/api/auth/passkey',
+  maxAge: 5 * 60,
+};
 
 export const passkeyRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // 1. Generate Registration Options (Authenticated)
@@ -32,8 +24,7 @@ export const passkeyRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
     { preHandler: [app.authenticate] },
     async (request, reply) => {
       try {
-        const { rpId } = extractClientWebAuthnContext(request);
-        const options = await passkeyService.generateRegistrationOptions(request.user!.id, rpId);
+        const options = await passkeyService.generateRegistrationOptions(request.user!.id);
         return reply.status(200).send({
           success: true,
           data: options,
@@ -68,12 +59,9 @@ export const passkeyRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
       }
 
       try {
-        const { origin, rpId } = extractClientWebAuthnContext(request);
         const passkey = await passkeyService.verifyRegistration(
           request.user!.id,
-          parseResult.data,
-          origin,
-          rpId
+          parseResult.data
         );
         return reply.status(201).send({
           success: true,
@@ -92,10 +80,14 @@ export const passkeyRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
   );
 
   // 3. Generate Authentication Assertion Options (Public)
-  app.post('/login-options', async (request, reply) => {
+  app.post('/login-options', async (_request, reply) => {
     try {
-      const { rpId } = extractClientWebAuthnContext(request);
-      const options = await passkeyService.generateAuthenticationOptions(rpId);
+      const options = await passkeyService.generateAuthenticationOptions();
+      reply.setCookie(
+        WEBAUTHN_AUTH_CHALLENGE_COOKIE,
+        options.challenge,
+        WEBAUTHN_AUTH_CHALLENGE_COOKIE_OPTIONS
+      );
       return reply.status(200).send({
         success: true,
         data: options,
@@ -126,22 +118,23 @@ export const passkeyRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
     }
 
     try {
-      const { origin, rpId } = extractClientWebAuthnContext(request);
+      const expectedChallenge = request.cookies[WEBAUTHN_AUTH_CHALLENGE_COOKIE];
       const { user, token } = await passkeyService.verifyAuthentication(
         parseResult.data,
-        origin,
-        rpId
+        expectedChallenge
       );
 
       // Set secure HTTP-only authentication cookie
       reply.setCookie(AUTH_COOKIE_NAME, token, COOKIE_OPTIONS);
+      reply.clearCookie(WEBAUTHN_AUTH_CHALLENGE_COOKIE, {
+        path: '/api/auth/passkey',
+        httpOnly: true,
+        sameSite: 'strict',
+      });
 
       return reply.status(200).send({
         success: true,
-        data: {
-          user,
-          token,
-        },
+        data: { user },
       });
     } catch (err: unknown) {
       if (err instanceof PasskeyError) {

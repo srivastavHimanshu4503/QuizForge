@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { db } from '../db/index';
-import { ltiPlatforms, ltiLineItems, quizAttempts } from '../db/schema/index';
-import { eq } from 'drizzle-orm';
+import { ltiPlatforms, ltiLineItems } from '../db/schema/index';
 import { LtiGradePassbackInput } from '@quiz-forge/shared';
 
 export class LtiError extends Error {
@@ -101,56 +100,20 @@ export class LtiService {
   }
 
   /**
-   * Performs LTI 1.3 Advantage Assignment & Grade Services (AGS) Grade Passback.
-   * Dispatches score to the consumer LMS gradebook.
+   * LTI AGS delivery requires platform-specific OAuth2 client credentials and
+   * signed requests. It is intentionally not reported as delivered until a
+   * real transport is configured.
    */
   async submitGradePassback(
-    input: LtiGradePassbackInput,
-    userId: string,
-    database = db
-  ): Promise<{
-    success: boolean;
-    passbackTimestamp: string;
-    scoreGiven: number;
-    scoreMaximum: number;
-    lineItemUrl: string;
-    gradingProgress: string;
-  }> {
-    // 1. Verify Attempt exists
-    const attempt = database
-      .select()
-      .from(quizAttempts)
-      .where(eq(quizAttempts.id, input.attemptId))
-      .get();
-
-    if (!attempt) {
-      throw new LtiError('Attempt not found for grade passback.', 404, 'ATTEMPT_NOT_FOUND');
-    }
-
-    const timestamp = new Date().toISOString();
-
-    // 2. Prepare AGS Score Publishing Payload (IMS LTI-AGS Spec)
-    const agsPayload = {
-      timestamp,
-      scoreGiven: input.score,
-      scoreMaximum: input.maxScore,
-      comment: input.comment || 'Assessment score synchronized from QuizForge',
-      activityProgress: input.activityProgress || 'Completed',
-      gradingProgress: input.gradingProgress || 'FullyGraded',
-      userId,
-    };
-
-    // In a live environment with an active LTI security context, we'd sign an OAuth2 bearer JWT
-    // and POST to `${input.lineItemUrl}/scores`.
-    // We validate the contract and record the synchronization event.
-    return {
-      success: true,
-      passbackTimestamp: timestamp,
-      scoreGiven: agsPayload.scoreGiven,
-      scoreMaximum: agsPayload.scoreMaximum,
-      lineItemUrl: input.lineItemUrl,
-      gradingProgress: agsPayload.gradingProgress,
-    };
+    _input: LtiGradePassbackInput,
+    _userId: string,
+    _database = db
+  ): Promise<never> {
+    throw new LtiError(
+      'LTI grade passback is not configured. No score was sent to the LMS.',
+      501,
+      'LTI_DELIVERY_NOT_CONFIGURED'
+    );
   }
 }
 

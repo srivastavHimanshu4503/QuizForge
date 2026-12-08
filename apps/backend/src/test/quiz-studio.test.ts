@@ -11,6 +11,7 @@ describe('Quiz Review Studio, Publishing Engine & Public Sharing (Milestone 6)',
   let quizId = '';
   let shareCode = '';
   let firstQuestionId = '';
+  let attemptId = '';
 
   beforeAll(async () => {
     app = await buildApp();
@@ -221,7 +222,8 @@ describe('Quiz Review Studio, Publishing Engine & Public Sharing (Milestone 6)',
     expect(startRes.status).toBe(201);
     expect(startRes.body.success).toBe(true);
 
-    const attemptId = startRes.body.data.attemptId;
+    attemptId = startRes.body.data.attemptId as string;
+    expect(attemptId).toBeDefined();
     expect(attemptId).toBeDefined();
 
     // 2. Fetch active attempt
@@ -271,5 +273,35 @@ describe('Quiz Review Studio, Publishing Engine & Public Sharing (Milestone 6)',
     expect(res.status).toBe(404);
     expect(res.body.success).toBe(false);
     expect(res.body.error.code).toBe('QUIZ_NOT_FOUND');
+  });
+
+  it('locks quiz structure once attempts exist to preserve result history', async () => {
+    const studioRes = await request(app.server)
+      .get(`/api/quizzes/${quizId}/studio`)
+      .set('Cookie', creatorCookie);
+
+    expect(studioRes.status).toBe(200);
+    const current = studioRes.body.data;
+
+    const updateRes = await request(app.server)
+      .put(`/api/quizzes/${quizId}/studio`)
+      .set('Cookie', creatorCookie)
+      .send({
+        topic: 'This rewrite would invalidate attempt history',
+        questions: current.questions,
+      });
+
+    expect(updateRes.status).toBe(409);
+    expect(updateRes.body.success).toBe(false);
+    expect(updateRes.body.error.code).toBe('QUIZ_HAS_ATTEMPTS');
+
+    // The completed attempt still has its original questions and answers.
+    const resultsRes = await request(app.server)
+      .get(`/api/attempts/${attemptId}/results`)
+      .set('Cookie', studentCookie);
+
+    expect(resultsRes.status).toBe(200);
+    expect(resultsRes.body.data.score).toBe(2);
+    expect(resultsRes.body.data.review).toHaveLength(2);
   });
 });

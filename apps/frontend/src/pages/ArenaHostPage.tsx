@@ -32,21 +32,25 @@ export function ArenaHostPage() {
   const [questionStartTime, setQuestionStartTime] = useState<number>(Date.now());
   const [timeLeft, setTimeLeft] = useState<number>(30);
   const wsRef = useRef<WebSocket | null>(null);
+  const hasStateRef = useRef(false);
 
-  // Poll state as fallback
+  // Poll state as fallback. Keep this callback stable: depending on `state`
+  // would recreate it after every poll, re-run the connection effect, and
+  // flood the API (and the rate limiter) with requests and WebSockets.
   const fetchState = useCallback(async () => {
     if (!pin) return;
     try {
       const data = await apiClient.get<ArenaStateDto>(`/api/arena/${pin}/state`);
+      hasStateRef.current = true;
       setState(data);
     } catch (err: any) {
-      if (!state) {
+      if (!hasStateRef.current) {
         setError(err instanceof ApiError ? err.message : 'Failed to load arena state.');
       }
     } finally {
       setIsLoading(false);
     }
-  }, [pin, state]);
+  }, [pin]);
 
   // WebSocket Connection
   useEffect(() => {
@@ -62,7 +66,7 @@ export function ArenaHostPage() {
     wsRef.current = ws;
 
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: 'HOST_CONNECT', pin, hostId: 'host' }));
+      ws.send(JSON.stringify({ type: 'HOST_CONNECT', pin }));
     };
 
     ws.onmessage = (event) => {
@@ -86,9 +90,8 @@ export function ArenaHostPage() {
 
     return () => {
       clearInterval(pollTimer);
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.close();
-      }
+      // Close even if still connecting so a stale socket cannot linger.
+      ws.close();
     };
   }, [pin, fetchState]);
 
@@ -140,9 +143,6 @@ export function ArenaHostPage() {
     if (!pin) return;
     setIsAdvancing(true);
     try {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'HOST_START_GAME', pin }));
-      }
       const data = await apiClient.post<ArenaStateDto>(`/api/arena/${pin}/start`);
       setState(data);
     } catch (err: any) {
@@ -156,9 +156,6 @@ export function ArenaHostPage() {
     if (!pin) return;
     setIsAdvancing(true);
     try {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'HOST_END_QUESTION', pin }));
-      }
       const data = await apiClient.post<ArenaStateDto>(`/api/arena/${pin}/end-question`);
       setState(data);
     } catch (err: any) {
@@ -172,9 +169,6 @@ export function ArenaHostPage() {
     if (!pin) return;
     setIsAdvancing(true);
     try {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'HOST_NEXT_QUESTION', pin }));
-      }
       const data = await apiClient.post<ArenaStateDto>(`/api/arena/${pin}/next`);
       setState(data);
     } catch (err: any) {

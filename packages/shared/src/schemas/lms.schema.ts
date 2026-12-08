@@ -69,6 +69,17 @@ export const quizPsychometricsDtoSchema = z.object({
 });
 export type QuizPsychometricsDto = z.infer<typeof quizPsychometricsDtoSchema>;
 
+export const ltiPlatformRegistrationSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  issuer: z.string().url(),
+  clientId: z.string().trim().min(1).max(255),
+  authEndpoint: z.string().url(),
+  tokenEndpoint: z.string().url(),
+  keySetEndpoint: z.string().url(),
+  deploymentId: z.string().trim().min(1).max(255),
+});
+export type LtiPlatformRegistrationInput = z.infer<typeof ltiPlatformRegistrationSchema>;
+
 export const ltiGradePassbackInputSchema = z.object({
   attemptId: z.string().uuid(),
   score: z.number().min(0),

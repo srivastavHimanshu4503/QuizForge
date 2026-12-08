@@ -85,6 +85,13 @@
       "when": 1795415709325,
       "tag": "0011_peaceful_chronomancer",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796722223869,
+      "tag": "0012_fuzzy_the_initiative",
+      "breakpoints": true
     }
   ]
 }

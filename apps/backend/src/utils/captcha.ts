@@ -36,13 +36,16 @@ export function generateCaptcha(): CaptchaPayload {
 
   const question = `What is ${num1} ${op} ${num2}?`;
   const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes validity
+  // Random nonce makes every challenge unique, so single-use tracking can
+  // never confuse two challenges that share an answer and expiry time.
+  const nonce = crypto.randomBytes(12).toString('hex');
 
   const hmac = crypto
     .createHmac('sha256', env.JWT_SECRET)
-    .update(`${answer}:${expiresAt}`)
+    .update(`${answer}:${expiresAt}:${nonce}`)
     .digest('hex');
 
-  const tokenData = JSON.stringify({ exp: expiresAt, sig: hmac });
+  const tokenData = JSON.stringify({ exp: expiresAt, n: nonce, sig: hmac });
   const captchaId = Buffer.from(tokenData).toString('base64url');
 
   return {
@@ -71,9 +74,9 @@ export function verifyCaptcha(captchaId?: string, userAnswer?: string): boolean 
 
   try {
     const jsonStr = Buffer.from(captchaId, 'base64url').toString('utf8');
-    const tokenData = JSON.parse(jsonStr) as { exp: number; sig: string };
+    const tokenData = JSON.parse(jsonStr) as { exp: number; n: string; sig: string };
 
-    if (!tokenData.exp || !tokenData.sig) {
+    if (!tokenData.exp || !tokenData.n || !tokenData.sig) {
       return false;
     }
 
@@ -84,7 +87,7 @@ export function verifyCaptcha(captchaId?: string, userAnswer?: string): boolean 
     const cleanAnswer = userAnswer.trim();
     const expectedSig = crypto
       .createHmac('sha256', env.JWT_SECRET)
-      .update(`${cleanAnswer}:${tokenData.exp}`)
+      .update(`${cleanAnswer}:${tokenData.exp}:${tokenData.n}`)
       .digest('hex');
 
     const expectedBuffer = Buffer.from(expectedSig);
@@ -94,8 +97,34 @@ export function verifyCaptcha(captchaId?: string, userAnswer?: string): boolean 
       return false;
     }
 
-    return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
+    if (!crypto.timingSafeEqual(expectedBuffer, providedBuffer)) {
+      return false;
+    }
+
+    // Each challenge may be redeemed once. Without this, one solved CAPTCHA
+    // could be replayed for unlimited login attempts until it expires.
+    return consumeCaptcha(tokenData.sig, tokenData.exp);
   } catch {
     return false;
   }
+}
+
+/**
+ * Signatures of challenges already redeemed, mapped to their expiry.
+ * In-memory is sufficient for a single API process; entries are pruned once
+ * the challenge would have expired anyway.
+ */
+const usedCaptchas = new Map<string, number>();
+
+function consumeCaptcha(signature: string, expiresAt: number): boolean {
+  const now = Date.now();
+  for (const [sig, exp] of usedCaptchas) {
+    if (exp < now) usedCaptchas.delete(sig);
+  }
+
+  if (usedCaptchas.has(signature)) {
+    return false;
+  }
+  usedCaptchas.set(signature, expiresAt);
+  return true;
 }

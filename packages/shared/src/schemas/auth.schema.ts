@@ -19,7 +19,9 @@ export const registerSchema = z.object({
     .trim()
     .min(2, 'Display name must be at least 2 characters')
     .max(100, 'Display name cannot exceed 100 characters'),
-  role: userRoleEnum.default('student'),
+  // Public self-registration is learner-only. Privileged roles must be
+  // provisioned by a trusted server-side workflow, never accepted from clients.
+  role: z.literal('student').optional(),
 });
 
 export const loginSchema = z.object({

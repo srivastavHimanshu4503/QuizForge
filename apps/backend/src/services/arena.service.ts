@@ -1,4 +1,4 @@
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, asc } from 'drizzle-orm';
 import { db } from '../db/index';
 import {
   arenaSessions,
@@ -30,8 +30,24 @@ export class ArenaError extends Error {
 }
 
 export class ArenaService {
+  /** Grace period for network latency after a question's countdown ends. */
+  static readonly ANSWER_GRACE_MS = 2000;
+
   private generateRandomPin(): string {
     return Math.floor(100000 + Math.random() * 900000).toString();
+  }
+
+  /**
+   * Questions in their authored order. `currentQuestionIndex` indexes into
+   * this list, so every caller must use the same, explicit ordering.
+   */
+  private getOrderedQuestions(quizId: string, database = db) {
+    return database
+      .select()
+      .from(questions)
+      .where(eq(questions.quizId, quizId))
+      .orderBy(asc(questions.questionOrder))
+      .all();
   }
 
   /**
@@ -43,9 +59,17 @@ export class ArenaService {
     timePerQuestionSeconds = 30,
     database = db
   ) {
-    const quiz = database.select().from(quizzes).where(eq(quizzes.id, quizId)).get();
+    const quiz = database
+      .select()
+      .from(quizzes)
+      .where(and(eq(quizzes.id, quizId), eq(quizzes.userId, hostId)))
+      .get();
     if (!quiz) {
-      throw new ArenaError('Quiz not found.', 404, 'QUIZ_NOT_FOUND');
+      throw new ArenaError(
+        'Quiz not found or you do not have permission to host it.',
+        404,
+        'QUIZ_NOT_FOUND'
+      );
     }
 
     const quizQuestions = database
@@ -181,6 +205,70 @@ export class ArenaService {
   }
 
   /**
+   * Resolves server-authenticated arena access for a host, user participant,
+   * or guest participant identified by an HttpOnly participant cookie.
+   */
+  async getArenaAccess(
+    pin: string,
+    credentials: { userId?: string; participantId?: string },
+    database = db
+  ): Promise<{ isHost: boolean; participantId?: string } | null> {
+    const session = database
+      .select()
+      .from(arenaSessions)
+      .where(eq(arenaSessions.pin, pin.trim()))
+      .get();
+
+    if (!session) {
+      return null;
+    }
+
+    let participantId = credentials.participantId;
+    if (participantId) {
+      const participant = database
+        .select({ id: arenaParticipants.id })
+        .from(arenaParticipants)
+        .where(
+          and(
+            eq(arenaParticipants.id, participantId),
+            eq(arenaParticipants.sessionId, session.id)
+          )
+        )
+        .get();
+      if (!participant) {
+        participantId = undefined;
+      }
+    }
+
+    if (!participantId && credentials.userId) {
+      const participant = database
+        .select({ id: arenaParticipants.id })
+        .from(arenaParticipants)
+        .where(
+          and(
+            eq(arenaParticipants.sessionId, session.id),
+            eq(arenaParticipants.userId, credentials.userId)
+          )
+        )
+        .get();
+      participantId = participant?.id;
+    }
+
+    const isHost = Boolean(
+      credentials.userId && session.hostId === credentials.userId
+    );
+
+    if (!isHost && !participantId) {
+      return null;
+    }
+
+    return {
+      isHost,
+      ...(participantId ? { participantId } : {}),
+    };
+  }
+
+  /**
    * Retrieves aggregated arena state
    */
   async getArenaState(
@@ -209,11 +297,7 @@ export class ArenaService {
     const isHost = Boolean(requesterUserId && session.hostId === requesterUserId);
 
     // Fetch quiz questions
-    const quizQuestions = database
-      .select()
-      .from(questions)
-      .where(eq(questions.quizId, session.quizId))
-      .all();
+    const quizQuestions = this.getOrderedQuestions(session.quizId, database);
 
     let currentQuestion: ArenaQuestionState | null = null;
     let questionEnd: ArenaQuestionEndState | null = null;
@@ -320,7 +404,6 @@ export class ArenaService {
       quizTopic: quiz.topic,
       pin: session.pin,
       status: session.status as ArenaStatus,
-      hostId: session.hostId,
       isHost,
       participants: participantDtos,
       currentQuestion,
@@ -366,15 +449,20 @@ export class ArenaService {
   }
 
   /**
-   * Participant submits an answer for current question
+   * Participant submits an answer for the current question.
+   *
+   * Scoring inputs are derived server-side: only the question currently on
+   * screen can be answered, the deadline is enforced, and the speed bonus is
+   * computed from the server's question start time rather than a
+   * client-reported response time.
    */
   async submitAnswer(
     pin: string,
     participantId: string,
     questionId: string,
     selectedChoiceId: ChoiceId,
-    responseTimeMs: number,
-    database = db
+    database = db,
+    now: number = Date.now()
   ) {
     const session = database
       .select()
@@ -396,6 +484,24 @@ export class ArenaService {
       throw new ArenaError('Participant not found in this game.', 404, 'PARTICIPANT_NOT_FOUND');
     }
 
+    // Only the question currently on screen may be answered. This blocks
+    // answering an earlier question after its correct answer was revealed.
+    const currentQuestion = this.getOrderedQuestions(session.quizId, database)[
+      session.currentQuestionIndex
+    ];
+    if (!currentQuestion || currentQuestion.id !== questionId) {
+      throw new ArenaError('This question is not the active question.', 400, 'QUESTION_NOT_CURRENT');
+    }
+    const q = currentQuestion;
+
+    const totalAllowedMs = session.timePerQuestionSeconds * 1000;
+    const startedAtMs = Date.parse(session.questionStartedAt || session.createdAt);
+    const elapsedMs = Math.max(0, now - startedAtMs);
+    if (elapsedMs > totalAllowedMs + ArenaService.ANSWER_GRACE_MS) {
+      throw new ArenaError('Time is up for this question.', 400, 'QUESTION_TIME_EXPIRED');
+    }
+    const responseTimeMs = Math.min(elapsedMs, totalAllowedMs);
+
     // Check if already answered
     const existing = database
       .select()
@@ -413,12 +519,6 @@ export class ArenaService {
       throw new ArenaError('Answer already submitted for this question.', 400, 'ANSWER_ALREADY_SUBMITTED');
     }
 
-    // Validate question
-    const q = database.select().from(questions).where(eq(questions.id, questionId)).get();
-    if (!q || q.quizId !== session.quizId) {
-      throw new ArenaError('Invalid question for this quiz session.', 400, 'INVALID_QUESTION');
-    }
-
     const isCorrect = selectedChoiceId === q.correctChoiceId;
     let pointsAwarded = 0;
     let newStreak = 0;
@@ -427,7 +527,6 @@ export class ArenaService {
       // 1000 base points
       const basePoints = 1000;
       // Speed bonus: up to 500 bonus points
-      const totalAllowedMs = session.timePerQuestionSeconds * 1000;
       const speedRatio = Math.max(0, Math.min(1, 1 - responseTimeMs / totalAllowedMs));
       const speedBonus = Math.round(500 * speedRatio);
       // Streak bonus: +100 per consecutive streak, max 500
@@ -520,6 +619,24 @@ export class ArenaService {
       .run();
 
     return await this.getArenaState(pin, hostId, database);
+  }
+
+  /**
+   * Ends a question after every participant has answered. This is a trusted
+   * server-side transition and never relies on a client-supplied host ID.
+   */
+  async endQuestionAfterAllAnswered(pin: string, database = db) {
+    const session = database
+      .select()
+      .from(arenaSessions)
+      .where(eq(arenaSessions.pin, pin.trim()))
+      .get();
+
+    if (!session) {
+      throw new ArenaError('Arena room not found.', 404, 'ROOM_NOT_FOUND');
+    }
+
+    return this.endQuestion(session.hostId, pin, database);
   }
 
   /**

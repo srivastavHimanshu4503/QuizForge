@@ -65,7 +65,7 @@ export function ArenaPlayerPage() {
     wsRef.current = ws;
 
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: 'JOIN', pin, participantId }));
+      ws.send(JSON.stringify({ type: 'JOIN', pin }));
     };
 
     ws.onmessage = (event) => {
@@ -92,9 +92,8 @@ export function ArenaPlayerPage() {
 
     return () => {
       clearInterval(pollTimer);
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.close();
-      }
+      // Close even if still connecting so a stale socket cannot linger.
+      ws.close();
     };
   }, [pin, participantId, fetchState]);
 
@@ -168,27 +167,12 @@ export function ArenaPlayerPage() {
     setHasSubmitted(true);
 
     try {
-      // Send via WebSocket or fallback REST
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(
-          JSON.stringify({
-            type: 'SUBMIT_ANSWER',
-            pin,
-            participantId,
-            questionId: state.currentQuestion.questionId,
-            selectedChoiceId: choiceId,
-            responseTimeMs,
-          })
-        );
-      }
-
       const res = await apiClient.post<{
         isCorrect: boolean;
         pointsAwarded: number;
         newScore: number;
         newStreak: number;
       }>(`/api/arena/${pin}/answer`, {
-        participantId,
         questionId: state.currentQuestion.questionId,
         selectedChoiceId: choiceId,
         responseTimeMs,

@@ -27,6 +27,16 @@ import { lmsRoutes } from './routes/lms.routes';
 import { studyRoomRoutes } from './routes/study-room.routes';
 import { passkeyRoutes } from './routes/passkey.routes';
 
+export function getAllowedCorsOrigins(
+  nodeEnv: 'development' | 'production' | 'test',
+  corsOrigin: string
+): string[] {
+  if (nodeEnv === 'production') {
+    return [corsOrigin];
+  }
+  return [corsOrigin, 'http://localhost:5173', 'http://127.0.0.1:5173'];
+}
+
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: env.NODE_ENV !== 'test',
@@ -47,7 +57,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // CORS Configuration
   await app.register(cors, {
-    origin: [env.CORS_ORIGIN, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: getAllowedCorsOrigins(env.NODE_ENV, env.CORS_ORIGIN),
     credentials: true,
   });
 

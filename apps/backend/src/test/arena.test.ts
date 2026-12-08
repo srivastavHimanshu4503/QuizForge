@@ -4,6 +4,9 @@ import { eq } from 'drizzle-orm';
 import { buildApp } from '../app';
 import { db } from '../db';
 import { questions } from '../db/schema/questions';
+import { registerTestUser } from './auth-test-utils';
+import { getCookiePair } from './auth-test-utils';
+import { getArenaParticipantCookieName } from '../utils/arena-participant-token';
 
 describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => {
   let app: FastifyInstance;
@@ -16,7 +19,8 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
   let quizId: string;
   let arenaPin: string;
   let aliceParticipantId: string;
-  let bobParticipantId: string;
+  let aliceCookie: string;
+  let bobCookie: string;
   let question1Id: string;
   let question2Id: string;
   let q1CorrectChoice: string;
@@ -26,20 +30,14 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     app = await buildApp();
     await app.ready();
 
-    // 1. Register host
-    const hostRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: hostEmail,
-        password: 'Password123!',
-        displayName: 'Professor Charles Xavier',
-        role: 'teacher',
-      },
+    // 1. Provision host through trusted test setup
+    const host = await registerTestUser(app, {
+      email: hostEmail,
+      password: 'Password123!',
+      displayName: 'Professor Charles Xavier',
+      role: 'teacher',
     });
-    expect(hostRes.statusCode).toBe(201);
-    const hostCookieHeader = hostRes.headers['set-cookie'];
-    hostCookie = Array.isArray(hostCookieHeader) ? hostCookieHeader[0]! : (hostCookieHeader as string);
+    hostCookie = host.cookie;
 
     // 2. Register intruder
     const intruderRes = await app.inject({
@@ -109,6 +107,22 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     arenaPin = body.data.pin;
   });
 
+  it('prevents users from hosting a quiz they do not own', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/arena/sessions',
+      headers: { cookie: intruderCookie },
+      payload: {
+        quizId,
+        timePerQuestionSeconds: 30,
+      },
+    });
+
+    expect(res.statusCode).toBe(404);
+    const body = JSON.parse(res.payload);
+    expect(body.error.code).toBe('QUIZ_NOT_FOUND');
+  });
+
   it('players join arena lobby via 6-digit PIN and nickname', async () => {
     // Player 1: Alice
     const aliceRes = await app.inject({
@@ -126,6 +140,10 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     expect(aliceBody.data.nickname).toBe('Alice');
     expect(aliceBody.data.status).toBe('lobby');
     aliceParticipantId = aliceBody.data.participantId;
+    aliceCookie = getCookiePair(
+      aliceRes,
+      getArenaParticipantCookieName(arenaPin)
+    );
 
     // Player 2: Bob
     const bobRes = await app.inject({
@@ -140,7 +158,10 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     expect(bobRes.statusCode).toBe(200);
     const bobBody = JSON.parse(bobRes.payload);
     expect(bobBody.data.nickname).toBe('Bob');
-    bobParticipantId = bobBody.data.participantId;
+    bobCookie = getCookiePair(
+      bobRes,
+      getArenaParticipantCookieName(arenaPin)
+    );
   });
 
   it('rejects duplicate nickname in the same arena room (409 Conflict)', async () => {
@@ -162,6 +183,7 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     const res = await app.inject({
       method: 'GET',
       url: `/api/arena/${arenaPin}/state`,
+      headers: { cookie: hostCookie },
     });
 
     expect(res.statusCode).toBe(200);
@@ -170,6 +192,37 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     expect(body.data.participants).toHaveLength(2);
     expect(body.data.participants.some((p: any) => p.nickname === 'Alice')).toBe(true);
     expect(body.data.participants.some((p: any) => p.nickname === 'Bob')).toBe(true);
+    // Host identity is server-internal and must never be exposed to clients.
+    expect(body.data.hostId).toBeUndefined();
+  });
+
+  it('rejects unauthenticated arena state access', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/arena/${arenaPin}/state`,
+    });
+
+    expect(res.statusCode).toBe(401);
+    const body = JSON.parse(res.payload);
+    expect(body.error.code).toBe('ARENA_ACCESS_REQUIRED');
+  });
+
+  it('does not trust a participantId supplied in an answer request body', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/arena/${arenaPin}/answer`,
+      headers: { cookie: intruderCookie },
+      payload: {
+        participantId: aliceParticipantId,
+        questionId: question1Id,
+        selectedChoiceId: q1CorrectChoice,
+        responseTimeMs: 100,
+      },
+    });
+
+    expect(res.statusCode).toBe(401);
+    const body = JSON.parse(res.payload);
+    expect(body.error.code).toBe('INVALID_PARTICIPANT_SESSION');
   });
 
   it('blocks non-hosts from starting the arena game (403 Forbidden)', async () => {
@@ -205,8 +258,8 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     const aliceAns = await app.inject({
       method: 'POST',
       url: `/api/arena/${arenaPin}/answer`,
+      headers: { cookie: aliceCookie },
       payload: {
-        participantId: aliceParticipantId,
         questionId: question1Id,
         selectedChoiceId: q1CorrectChoice,
         responseTimeMs: 2000,
@@ -224,8 +277,8 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     const bobAns = await app.inject({
       method: 'POST',
       url: `/api/arena/${arenaPin}/answer`,
+      headers: { cookie: bobCookie },
       payload: {
-        participantId: bobParticipantId,
         questionId: question1Id,
         selectedChoiceId: wrongChoice,
         responseTimeMs: 5000,
@@ -245,6 +298,7 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     const res = await app.inject({
       method: 'GET',
       url: `/api/arena/${arenaPin}/state`,
+      headers: { cookie: hostCookie },
     });
 
     expect(res.statusCode).toBe(200);
@@ -279,8 +333,8 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     const aAns = await app.inject({
       method: 'POST',
       url: `/api/arena/${arenaPin}/answer`,
+      headers: { cookie: aliceCookie },
       payload: {
-        participantId: aliceParticipantId,
         questionId: question2Id,
         selectedChoiceId: q2CorrectChoice,
         responseTimeMs: 1500,
@@ -294,8 +348,8 @@ describe('Milestone 11: Real-Time Live Quiz Arena (Multiplayer Battles)', () => 
     const bAns = await app.inject({
       method: 'POST',
       url: `/api/arena/${arenaPin}/answer`,
+      headers: { cookie: bobCookie },
       payload: {
-        participantId: bobParticipantId,
         questionId: question2Id,
         selectedChoiceId: q2CorrectChoice,
         responseTimeMs: 4000,

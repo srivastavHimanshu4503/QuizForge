@@ -1,9 +1,14 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../app';
 import { db } from '../db';
 import { userPasskeys, webauthnChallenges } from '../db/schema/index';
+import {
+  getAllowedWebAuthnOrigins,
+  getAllowedWebAuthnRPIDs,
+  passkeyService,
+} from '../services/passkey.service';
 
 describe('Milestone 19: Biometric WebAuthn (Passkeys) Passwordless Authentication & FIDO2 Credential Vault Engine', () => {
   let app: FastifyInstance;
@@ -115,6 +120,83 @@ describe('Milestone 19: Biometric WebAuthn (Passkeys) Passwordless Authenticatio
     expect(saved).toBeDefined();
     expect(saved!.userId).toBeNull();
     expect(saved!.type).toBe('authentication');
+
+    const challengeCookie = res.cookies.find(
+      (cookie) => cookie.name === 'quizforge_webauthn_auth_challenge'
+    );
+    expect(challengeCookie).toBeDefined();
+    expect(challengeCookie?.value).toBe(body.data.challenge);
+    expect(challengeCookie?.httpOnly).toBe(true);
+  });
+
+  it('uses only configured production origins and RP IDs', () => {
+    expect(
+      getAllowedWebAuthnOrigins({
+        nodeEnv: 'production',
+        webauthnOrigin: 'https://learn.example.com',
+        corsOrigin: 'https://learn.example.com',
+      })
+    ).toEqual(['https://learn.example.com']);
+
+    expect(
+      getAllowedWebAuthnRPIDs({
+        nodeEnv: 'production',
+        rpId: 'learn.example.com',
+      })
+    ).toEqual(['learn.example.com']);
+  });
+
+  it('does not derive WebAuthn RP ID from a request Origin header', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/passkey/login-options',
+      headers: { origin: 'https://attacker.example' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.payload);
+    expect(body.data.rpId).toBe('localhost');
+    expect(body.data.rpId).not.toBe('attacker.example');
+  });
+
+  it('does not expose bearer tokens in passkey login responses', async () => {
+    const mockUser = {
+      id: '00000000-0000-0000-0000-000000000001',
+      email: 'passkey@example.com',
+      displayName: 'Passkey User',
+      role: 'student' as const,
+    };
+    const verifySpy = vi
+      .spyOn(passkeyService, 'verifyAuthentication')
+      .mockResolvedValue({ user: mockUser, token: 'server-only-token' });
+
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/passkey/login-verify',
+        payload: {
+          id: 'mock-credential',
+          rawId: 'mock-credential',
+          type: 'public-key',
+          response: {
+            clientDataJSON: Buffer.from('{}').toString('base64url'),
+            authenticatorData: Buffer.from('auth-data').toString('base64url'),
+            signature: Buffer.from('signature').toString('base64url'),
+          },
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const body = JSON.parse(res.payload);
+      expect(body.data.user).toEqual(mockUser);
+      expect(body.data.token).toBeUndefined();
+
+      const authCookie = res.cookies.find((cookie) => cookie.name === 'quizforge_token');
+      expect(authCookie?.value).toBe('server-only-token');
+      expect(authCookie?.httpOnly).toBe(true);
+    } finally {
+      verifySpy.mockRestore();
+    }
   });
 
   it('returns clean HTTP 404 CREDENTIAL_NOT_FOUND when credential ID is unknown (Modern Web Guidance rule)', async () => {

@@ -1,5 +1,5 @@
 // QuizForge Progressive Web App Service Worker
-const CACHE_NAME = 'quizforge-v1';
+const CACHE_NAME = 'quizforge-v2';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -63,19 +63,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. API GET Requests (/api/...): Network-first with cache fallback
+  // 3. Authenticated API requests are network-only. Never cache user data.
   if (url.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.status === 200) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match(request))
-    );
     return;
   }
 

@@ -35,6 +35,7 @@ describe('Authentication & Authorization Endpoints', () => {
     expect(body.success).toBe(true);
     expect(body.data.user.email).toBe(testUser.email.toLowerCase());
     expect(body.data.user.displayName).toBe(testUser.displayName);
+    expect(body.data.user.role).toBe('student');
     expect(body.data.user.id).toBeDefined();
     // Security check: ensure password or hash is never returned
     expect(body.data.user.passwordHash).toBeUndefined();
@@ -84,6 +85,27 @@ describe('Authentication & Authorization Endpoints', () => {
     expect(body.success).toBe(false);
     expect(body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it.each(['teacher', 'admin'])(
+    'rejects privileged self-registration with role=%s',
+    async (role) => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/register',
+        payload: {
+          email: `privileged_${role}_${Date.now()}@quizforge.com`,
+          password: 'SecurePassword123!',
+          displayName: 'Privilege Escalation Attempt',
+          role,
+        },
+      });
+
+      expect(res.statusCode).toBe(400);
+      const body = JSON.parse(res.payload);
+      expect(body.success).toBe(false);
+      expect(body.error.code).toBe('VALIDATION_ERROR');
+    }
+  );
 
   it('generates arithmetic CAPTCHA challenge via GET /api/auth/captcha', async () => {
     const res = await app.inject({

@@ -27,6 +27,7 @@ import {
   GradebookQuestionAnalysis,
 } from '@quiz-forge/shared';
 import { shuffleArray } from '../utils/shuffle';
+import { canReuseQuiz } from './quiz.service';
 
 export class ClassroomError extends Error {
   constructor(
@@ -404,8 +405,12 @@ export class ClassroomService {
         .from(quizzes)
         .where(eq(quizzes.id, input.quizId))
         .get();
-      if (!quiz) {
-        throw new ClassroomError('Referenced MCQ quiz was not found.', 404, 'QUIZ_NOT_FOUND');
+      if (!quiz || !canReuseQuiz(quiz, teacherId)) {
+        throw new ClassroomError(
+          'Referenced MCQ quiz was not found or you do not have permission to assign it.',
+          404,
+          'QUIZ_NOT_FOUND'
+        );
       }
       quizTopic = quiz.topic;
     } else {
@@ -414,8 +419,13 @@ export class ClassroomService {
         .from(codeQuizzes)
         .where(eq(codeQuizzes.id, input.quizId))
         .get();
-      if (!codeQuiz) {
-        throw new ClassroomError('Referenced code review quiz was not found.', 404, 'QUIZ_NOT_FOUND');
+      // Code review quizzes have no sharing mechanism; only the owner may assign them.
+      if (!codeQuiz || codeQuiz.userId !== teacherId) {
+        throw new ClassroomError(
+          'Referenced code review quiz was not found or you do not have permission to assign it.',
+          404,
+          'QUIZ_NOT_FOUND'
+        );
       }
       quizTopic = codeQuiz.repoName;
     }

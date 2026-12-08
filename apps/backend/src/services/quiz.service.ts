@@ -1,7 +1,7 @@
 import { eq, and, inArray, desc } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { db } from '../db/index';
-import { quizzes, questions, choices, quizAttempts, codeQuizzes, quizAssignments } from '../db/schema/index';
+import { quizzes, questions, choices, quizAttempts, attemptAnswers, codeQuizzes, quizAssignments } from '../db/schema/index';
 import { aiService } from './ai/ai.service';
 import { shuffleArray } from '../utils/shuffle';
 import {
@@ -27,6 +27,19 @@ export class QuizError extends Error {
     super(message);
     this.name = 'QuizError';
   }
+}
+
+/**
+ * Whether `userId` may reuse a quiz's questions in their own classroom
+ * assignment, study room, or arena: they own it, or its creator explicitly
+ * published it with a share link. Note that newly generated quizzes default
+ * to status 'published' without a share code, so status alone is not enough.
+ */
+export function canReuseQuiz(
+  quiz: { userId: string; status: string; shareCode: string | null },
+  userId: string
+): boolean {
+  return quiz.userId === userId || (quiz.status === 'published' && Boolean(quiz.shareCode));
 }
 
 export class QuizService {
@@ -307,6 +320,50 @@ export class QuizService {
 
     const data = updateQuizStudioSchema.parse(input);
 
+    // Structural edits would rewrite question IDs referenced by attempts.
+    // Learner or completed attempts are immutable; only the creator's own
+    // untouched in-progress attempt (created with the quiz) can be rebased.
+    const existingAttempts = database
+      .select({
+        id: quizAttempts.id,
+        userId: quizAttempts.userId,
+        status: quizAttempts.status,
+      })
+      .from(quizAttempts)
+      .where(eq(quizAttempts.quizId, quizId))
+      .all();
+
+    const hasProtectedAttempt = existingAttempts.some(
+      (attempt) => attempt.userId !== userId || attempt.status !== 'in_progress'
+    );
+
+    if (hasProtectedAttempt) {
+      throw new QuizError(
+        'This quiz already has learner or completed attempts. Create a new quiz version instead of rewriting its questions.',
+        409,
+        'QUIZ_HAS_ATTEMPTS'
+      );
+    }
+
+    const editableAttemptIds = existingAttempts.map((attempt) => attempt.id);
+    if (editableAttemptIds.length > 0) {
+      const existingAnswer = database
+        .select({ id: attemptAnswers.id })
+        .from(attemptAnswers)
+        .where(inArray(attemptAnswers.attemptId, editableAttemptIds))
+        .get();
+
+      if (existingAnswer) {
+        throw new QuizError(
+          'This quiz has answers in progress. Create a new quiz version instead of rewriting its questions.',
+          409,
+          'QUIZ_HAS_ATTEMPTS'
+        );
+      }
+    }
+
+    const updatedQuestionIds: string[] = [];
+
     database.transaction((tx) => {
       // 1. Update quiz table metadata
       tx.update(quizzes)
@@ -335,6 +392,7 @@ export class QuizService {
       // 3. Insert updated questions and choices
       data.questions.forEach((q, index) => {
         const questionId = q.id || crypto.randomUUID();
+        updatedQuestionIds.push(questionId);
         tx.insert(questions)
           .values({
             id: questionId,
@@ -354,6 +412,18 @@ export class QuizService {
         }));
         tx.insert(choices).values(choiceRows).run();
       });
+
+      // Rebase the creator's own untouched in-progress attempt(s) onto the
+      // replacement question IDs. Learner attempts are protected above.
+      if (editableAttemptIds.length > 0) {
+        tx.update(quizAttempts)
+          .set({
+            shuffledOrder: updatedQuestionIds,
+            totalQuestions: updatedQuestionIds.length,
+          })
+          .where(inArray(quizAttempts.id, editableAttemptIds))
+          .run();
+      }
     });
 
     return this.getQuizStudioPayload(userId, quizId, database);

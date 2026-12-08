@@ -9,7 +9,6 @@ export function RegisterPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [role, setRole] = useState<'student' | 'teacher'>('student');
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -42,7 +41,6 @@ export function RegisterPage() {
         displayName: displayName.trim(),
         email: email.trim(),
         password,
-        role,
       });
       navigate('/', { replace: true });
     } catch {
@@ -138,37 +136,6 @@ export function RegisterPage() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Role Toggle */}
-            <div>
-              <label className="block text-xs font-bold text-[#1E293B] dark:text-slate-200 mb-1.5">
-                I am registering as:
-              </label>
-              <div className="grid grid-cols-2 gap-2 p-1 bg-[#F8F9FC] dark:bg-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-700">
-                <button
-                  type="button"
-                  onClick={() => setRole('student')}
-                  className={`py-2 text-xs font-bold rounded-lg transition ${
-                    role === 'student'
-                      ? 'bg-[#1935CA] text-white shadow-sm'
-                      : 'text-[#696F79] dark:text-slate-400 hover:text-[#1E293B] dark:hover:text-white'
-                  }`}
-                >
-                  Student (Learner)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole('teacher')}
-                  className={`py-2 text-xs font-bold rounded-lg transition ${
-                    role === 'teacher'
-                      ? 'bg-[#1935CA] text-white shadow-sm'
-                      : 'text-[#696F79] dark:text-slate-400 hover:text-[#1E293B] dark:hover:text-white'
-                  }`}
-                >
-                  Teacher (Instructor)
-                </button>
-              </div>
-            </div>
-
             {/* Display Name */}
             <div>
               <label className="block text-xs font-bold text-[#1E293B] dark:text-slate-200 mb-1.5">

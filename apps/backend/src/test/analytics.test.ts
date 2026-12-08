@@ -13,6 +13,7 @@ import {
 } from '../db/schema/index';
 import { eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
+import { registerTestUser } from './auth-test-utils';
 
 describe('Milestone 14: Knowledge Gap Heatmaps & Remedial Quiz Generator', () => {
   let app: FastifyInstance;
@@ -43,20 +44,16 @@ describe('Milestone 14: Knowledge Gap Heatmaps & Remedial Quiz Generator', () =>
     studentCookie = sRes.headers['set-cookie'] as string;
     studentId = JSON.parse(sRes.payload).data.user.id;
 
-    // 2. Register Teacher
+    // 2. Provision Teacher through trusted test setup
     const teacherEmail = `teacher_analytics_${Date.now()}@example.com`;
-    const tRes = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: teacherEmail,
-        password: 'Password123!',
-        displayName: 'Heatmap Teacher',
-        role: 'teacher',
-      },
+    const teacher = await registerTestUser(app, {
+      email: teacherEmail,
+      password: 'Password123!',
+      displayName: 'Heatmap Teacher',
+      role: 'teacher',
     });
-    teacherCookie = tRes.headers['set-cookie'] as string;
-    teacherId = JSON.parse(tRes.payload).data.user.id;
+    teacherCookie = teacher.cookie;
+    teacherId = teacher.user.id;
 
     // 3. Register Peer Student
     const otherEmail = `peer_student_${Date.now()}@example.com`;

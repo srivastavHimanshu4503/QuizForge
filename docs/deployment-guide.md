@@ -29,9 +29,11 @@ The application will be accessible at:
 - **API Health Check:** `http://localhost/api/health`
 
 ### Default Demo Accounts
-For immediate login and testing out-of-the-box:
+For local development only, the API can seed the following accounts:
 - **Teacher Account:** `teacher@quizforge.dev` / `QuizForge2026!` (Role: `teacher`)
 - **Student Account:** `student@quizforge.dev` / `QuizForge2026!` (Role: `student`)
+
+Production startup intentionally skips demo-account seeding. Production deployments must also provide a unique `JWT_SECRET`; the compose file refuses to start without one.
 
 ---
 

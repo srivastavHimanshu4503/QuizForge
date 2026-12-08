@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { db } from './index';
 import { users } from './schema/index';
 import { hashPassword } from '../utils/password';
+import { env } from '../config/env';
 
 export const DEMO_CREDENTIALS = {
   teacher: {
@@ -18,7 +19,16 @@ export const DEMO_CREDENTIALS = {
   },
 };
 
-export async function seedDemoUsers(database = db) {
+export function shouldSeedDemoUsers(nodeEnv: string): boolean {
+  return nodeEnv !== 'production';
+}
+
+export async function seedDemoUsers(database = db, nodeEnv: string = env.NODE_ENV) {
+  if (!shouldSeedDemoUsers(nodeEnv)) {
+    console.log('[Seed] Skipping demo accounts in production.');
+    return;
+  }
+
   try {
     for (const [key, demo] of Object.entries(DEMO_CREDENTIALS)) {
       const existing = database

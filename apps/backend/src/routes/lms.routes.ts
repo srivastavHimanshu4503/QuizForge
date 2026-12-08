@@ -2,7 +2,7 @@ import { FastifyPluginAsync } from 'fastify';
 import { scormService, ScormError } from '../services/scorm.service';
 import { psychometricsService, PsychometricsError } from '../services/psychometrics.service';
 import { ltiService, LtiError } from '../services/lti.service';
-import { scormExportConfigSchema, ltiGradePassbackInputSchema } from '@quiz-forge/shared';
+import { scormExportConfigSchema, ltiGradePassbackInputSchema, ltiPlatformRegistrationSchema } from '@quiz-forge/shared';
 
 export const lmsRoutes: FastifyPluginAsync = async (app) => {
   // Authentication Guard for LMS & export features
@@ -33,7 +33,11 @@ export const lmsRoutes: FastifyPluginAsync = async (app) => {
         trackInteractions: q.trackInteractions !== 'false',
       });
 
-      const scormPackage = await scormService.exportScormPackage(quizId, config);
+      const scormPackage = await scormService.exportScormPackage(
+        quizId,
+        config,
+        request.user!.id
+      );
 
       reply.header('Content-Type', scormPackage.mimeType);
       reply.header('Content-Disposition', `attachment; filename="${scormPackage.filename}"`);
@@ -57,7 +61,10 @@ export const lmsRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       try {
         const { quizId } = request.params;
-        const data = await psychometricsService.getQuizPsychometrics(quizId);
+        const data = await psychometricsService.getQuizPsychometrics(
+          quizId,
+          request.user!.id
+        );
         return reply.status(200).send({
           success: true,
           data,
@@ -74,72 +81,89 @@ export const lmsRoutes: FastifyPluginAsync = async (app) => {
     }
   );
 
-  // POST /api/lti/platforms (Register Platform)
-  app.post<{
-    Body: {
-      name: string;
-      issuer: string;
-      clientId: string;
-      authEndpoint: string;
-      tokenEndpoint: string;
-      keySetEndpoint: string;
-      deploymentId: string;
-    };
-  }>('/lti/platforms', async (request, reply) => {
-    try {
-      const platform = await ltiService.registerPlatform(request.body);
-      return reply.status(201).send({
-        success: true,
-        data: platform,
-      });
-    } catch (err: unknown) {
-      if (err instanceof LtiError) {
-        return reply.status(err.statusCode).send({
+  // POST /api/lti/platforms (Register Platform, administrator only)
+  app.post(
+    '/lti/platforms',
+    { preHandler: [app.requireRole(['admin'])] },
+    async (request, reply) => {
+      const parseResult = ltiPlatformRegistrationSchema.safeParse(request.body);
+      if (!parseResult.success) {
+        return reply.status(400).send({
           success: false,
-          error: { code: err.code, message: err.message },
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid LTI platform configuration.',
+            details: parseResult.error.format(),
+          },
         });
       }
-      throw err;
+
+      try {
+        const platform = await ltiService.registerPlatform(parseResult.data);
+        return reply.status(201).send({
+          success: true,
+          data: platform,
+        });
+      } catch (err: unknown) {
+        if (err instanceof LtiError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
     }
-  });
+  );
 
-  // GET /api/lti/platforms (List Platforms)
-  app.get('/lti/platforms', async (_request, reply) => {
-    const platforms = await ltiService.listPlatforms();
-    return reply.status(200).send({
-      success: true,
-      data: { platforms },
-    });
-  });
-
-  // POST /api/lti/grade-passback (LTI 1.3 Advantage AGS Grade Passback)
-  app.post('/lti/grade-passback', async (request, reply) => {
-    const parseResult = ltiGradePassbackInputSchema.safeParse(request.body);
-    if (!parseResult.success) {
-      return reply.status(400).send({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid grade passback payload.',
-          details: parseResult.error.format(),
-        },
-      });
-    }
-
-    try {
-      const result = await ltiService.submitGradePassback(parseResult.data, request.user!.id);
+  // GET /api/lti/platforms (List Platforms, administrator only)
+  app.get(
+    '/lti/platforms',
+    { preHandler: [app.requireRole(['admin'])] },
+    async (_request, reply) => {
+      const platforms = await ltiService.listPlatforms();
       return reply.status(200).send({
         success: true,
-        data: result,
+        data: { platforms },
       });
-    } catch (err: unknown) {
-      if (err instanceof LtiError) {
-        return reply.status(err.statusCode).send({
+    }
+  );
+
+  // POST /api/lti/grade-passback (LTI 1.3 Advantage AGS Grade Passback)
+  app.post(
+    '/lti/grade-passback',
+    { preHandler: [app.requireRole(['admin'])] },
+    async (request, reply) => {
+      const parseResult = ltiGradePassbackInputSchema.safeParse(request.body);
+      if (!parseResult.success) {
+        return reply.status(400).send({
           success: false,
-          error: { code: err.code, message: err.message },
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid grade passback payload.',
+            details: parseResult.error.format(),
+          },
         });
       }
-      throw err;
+
+      try {
+        const result = await ltiService.submitGradePassback(
+          parseResult.data,
+          request.user!.id
+        );
+        return reply.status(200).send({
+          success: true,
+          data: result,
+        });
+      } catch (err: unknown) {
+        if (err instanceof LtiError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
     }
-  });
+  );
 };

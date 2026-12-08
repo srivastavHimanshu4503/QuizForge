@@ -10,7 +10,7 @@ services:
       - PORT=4000
       - HOST=0.0.0.0
       - DATABASE_URL=/app/data/quizforge.db
-      - JWT_SECRET=${JWT_SECRET:-quizforge-production-super-secret-jwt-key-min-32-chars}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a unique random value of at least 32 characters}
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost}
       - WEBAUTHN_RP_ID=${WEBAUTHN_RP_ID:-localhost}
       - WEBAUTHN_ORIGIN=${WEBAUTHN_ORIGIN:-http://localhost}

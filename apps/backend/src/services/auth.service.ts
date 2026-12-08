@@ -39,7 +39,9 @@ export class AuthService {
     }
 
     const passwordHash = await hashPassword(input.password);
-    const userRole = input.role || 'student';
+    // Defense in depth: public registration is always learner-only, even if
+    // this service is called with an untrusted, loosely typed payload.
+    const userRole = 'student' as const;
 
     const [newUser] = database
       .insert(users)

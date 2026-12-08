@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { buildApp } from '../app';
+import { registerTestUser } from './auth-test-utils';
 
 describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
   let app: FastifyInstance;
@@ -25,27 +26,17 @@ describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
     await app.close();
   });
 
-  it('registers a teacher account with role="teacher"', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/api/auth/register',
-      payload: {
-        email: teacherEmail,
-        password: 'Password123!',
-        displayName: 'Professor Smith',
-        role: 'teacher',
-      },
+  it('provisions a teacher account for classroom management', async () => {
+    const { user, cookie } = await registerTestUser(app, {
+      email: teacherEmail,
+      password: 'Password123!',
+      displayName: 'Professor Smith',
+      role: 'teacher',
     });
 
-    expect(res.statusCode).toBe(201);
-    const body = JSON.parse(res.payload);
-    expect(body.success).toBe(true);
-    expect(body.data.user.role).toBe('teacher');
-    teacherId = body.data.user.id;
-
-    const cookieHeader = res.headers['set-cookie'];
-    expect(cookieHeader).toBeDefined();
-    teacherCookie = Array.isArray(cookieHeader) ? cookieHeader[0]! : (cookieHeader as string);
+    expect(user.role).toBe('teacher');
+    teacherId = user.id;
+    teacherCookie = cookie;
   });
 
   it('registers a student account with default role="student"', async () => {
