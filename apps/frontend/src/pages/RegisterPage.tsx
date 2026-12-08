@@ -112,7 +112,7 @@ export function RegisterPage() {
         </div>
 
         <div className="text-xs text-white/60 relative z-10">
-          © 2026 QuizForge Technologies. Enterprise Assessment Platform.
+          © 2026 QuizForge Technologies.
         </div>
       </div>
 

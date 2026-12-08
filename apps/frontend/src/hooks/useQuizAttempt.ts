@@ -151,7 +151,7 @@ export function useQuizAttempt(attemptId: string) {
 
       setTabSwitchCount((prev) => {
         const next = prev + 1;
-        setLastFocusWarning(`Exam window lost focus. Integrity violation #${next} logged.`);
+        setLastFocusWarning(`You left the quiz window (${next} ${next === 1 ? 'time' : 'times'}). This count is saved with your attempt.`);
 
         apiClient
           .post(`/api/attempts/${attemptId}/integrity-event`, { tabSwitchCount: next })

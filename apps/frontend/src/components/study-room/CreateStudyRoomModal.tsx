@@ -104,7 +104,7 @@ export const CreateStudyRoomModal: React.FC<CreateStudyRoomModalProps> = ({
                 Create Collaborative Study Room
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Real-time interactive canvas whiteboard & peer audio
+                Shared whiteboard, chat and quiz questions
               </p>
             </div>
           </div>

@@ -70,8 +70,8 @@ export const StudyLobbyPage: React.FC = () => {
               Collaborative Study Rooms
             </h1>
             <p className="text-sm sm:text-base text-blue-100/90 leading-relaxed">
-              Study together in real-time. Draw diagrams, solve complex questions synchronously on an
-              interactive canvas whiteboard, and communicate with crystal clear audio.
+              Study together in real time. Draw diagrams and work through quiz questions on a shared
+              whiteboard, and chat with your group.
             </p>
 
             {/* Quick Actions Row */}

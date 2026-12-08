@@ -62,15 +62,15 @@ export class LLMProviderRegistry {
       switch (p.name.toLowerCase()) {
         case 'groq':
           displayName = `Groq (${cleanModel})`;
-          description = `Ultra-fast LPU inference powered by ${cleanModel}.`;
+          description = `Hosted by Groq, running ${cleanModel}.`;
           break;
         case 'nvidia':
           displayName = `NVIDIA NIM (${cleanModel})`;
-          description = `Enterprise AI microservices powered by ${cleanModel}.`;
+          description = `Hosted on NVIDIA NIM, running ${cleanModel}. Also reads images.`;
           break;
         case 'gemini':
           displayName = `Google Gemini (${cleanModel})`;
-          description = `High-throughput multimodal intelligence with ${cleanModel}.`;
+          description = `Google's ${cleanModel}. Also reads images.`;
           break;
         case 'mock':
           displayName = `Mock Provider (${cleanModel})`;

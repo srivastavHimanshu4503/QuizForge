@@ -285,7 +285,7 @@ export function PdfQuizModal({ isOpen, onClose, onQuizCreated }: PdfQuizModalPro
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-[#1E293B] dark:text-[#F8FAFC] truncate">{file.name}</p>
                         <p className="text-xs text-[#696F79] dark:text-slate-400">
-                          {(file.size / (1024 * 1024)).toFixed(2)} MB • PDF Verified
+                          {(file.size / (1024 * 1024)).toFixed(2)} MB • PDF
                         </p>
                       </div>
                     </div>
