@@ -63,3 +63,24 @@ test('learner generates, answers, and submits a multi-question quiz', async ({ p
   await expect(page.getByText('Final Score')).toBeVisible();
   await expect(page.getByText('Accuracy').first()).toBeVisible();
 });
+
+test('a locked quiz can be revised through an editable copy', async ({ page }) => {
+  await loginAsDemo(page, 'teacher');
+
+  // A completed attempt locks the quiz's questions.
+  const quizRes = await page.request.post('/api/quizzes/generate', {
+    data: { topic: 'Locked Studio Quiz', questionCount: 1, difficulty: 'easy' },
+  });
+  const { quizId, attemptId } = (await quizRes.json()).data;
+  const submitRes = await page.request.post(`/api/attempts/${attemptId}/submit`, { data: {} });
+  expect(submitRes.status()).toBe(200);
+
+  await page.goto(`/studio/${quizId}`);
+  await expect(page.getByText('Questions are locked')).toBeVisible();
+  await page.getByRole('button', { name: 'Create Editable Copy' }).click();
+
+  await expect(page).not.toHaveURL(new RegExp(quizId));
+  await expect(page).toHaveURL(/\/studio\/[^/]+$/);
+  await expect(page.getByText('Questions are locked')).toHaveCount(0);
+  await expect(page.locator('input[value="Locked Studio Quiz (copy)"]')).toBeVisible();
+});

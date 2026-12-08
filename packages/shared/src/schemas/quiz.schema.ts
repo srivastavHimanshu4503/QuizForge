@@ -230,6 +230,11 @@ export const quizStudioPayloadSchema = z.object({
   shareCode: z.string().nullable(),
   createdAt: z.string(),
   questions: z.array(studioQuestionSchema),
+  /**
+   * True when learners have attempted this quiz, so its questions can no
+   * longer be edited in place. Create an editable copy instead.
+   */
+  isLocked: z.boolean(),
 });
 export type QuizStudioPayload = z.infer<typeof quizStudioPayloadSchema>;
 

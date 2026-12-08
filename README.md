@@ -1,7 +1,7 @@
 # QuizForge — Enterprise Full-Stack AI Assessment Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-261%2F261%20Passing%20(29%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-263%2F263%20Passing%20(29%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -101,6 +101,7 @@ flowchart TD
 - `POST /api/auth/register` — Register a new account (`student` or `teacher`).
 - `POST /api/auth/login` — Authenticate with email/password and receive `HttpOnly` cookie.
 - `POST /api/auth/logout` — Revoke active session.
+- `GET /api/auth/config` — Public login-page settings (whether demo accounts exist on this server).
 - `GET /api/auth/me` — Retrieve active user session profile and role.
 - `POST /api/auth/passkey/register-options` — Generate WebAuthn passkey registration options.
 - `POST /api/auth/passkey/register-verify` — Verify attestation and register passkey credential.
@@ -117,7 +118,8 @@ flowchart TD
 - `POST /api/quizzes/generate/image` — Ingest image with multimodal vision parsing.
 - `GET /api/jobs/:jobId` — Poll status of asynchronous generation pipelines.
 - `GET /api/quizzes/:quizId/studio` — Review quiz questions, answers, and explanations.
-- `PUT /api/quizzes/:quizId/studio` — Save modifications to questions and answers.
+- `PUT /api/quizzes/:quizId/studio` — Save modifications to questions and answers (rejected with `409 QUIZ_HAS_ATTEMPTS` once learners have taken the quiz).
+- `POST /api/quizzes/:quizId/duplicate` — Copy a quiz into a private, editable draft (use this to revise a locked quiz).
 - `POST /api/quizzes/:quizId/publish` — Publish quiz and generate public share link.
 - `GET /api/attempts/:attemptId` — Fetch sanitized active question set.
 - `PATCH /api/attempts/:attemptId/answers` — Autosave choice selection.
@@ -184,7 +186,7 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 261 automated tests across 29 test suites
+# Run all 263 automated tests across 29 test suites
 pnpm test
 
 # Run strict monorepo TypeScript typecheck
