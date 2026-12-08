@@ -39,21 +39,33 @@ export class MockLLMProvider implements ILLMProvider {
     const isMCQ = promptCombined.includes('choices') && promptCombined.includes('correct_answer_id');
 
     if (isMCQ) {
+      // Honor "Generate EXACTLY N questions" so multi-question flows
+      // (navigation, autosave, scoring) can be exercised end to end.
+      const countMatch = promptCombined.match(/EXACTLY\s+(\d+)\s+questions/i);
+      const questionCount = Math.min(Math.max(Number(countMatch?.[1] ?? 1), 1), 20);
+
       const mockMCQ = JSON.stringify({
-        questions: [
-          {
-            question_id: 'mock_mcq_1',
-            question: 'What is the primary benefit of Write-Ahead Logging (WAL) in SQLite?',
+        questions: Array.from({ length: questionCount }, (_, index) => {
+          const n = index + 1;
+          return {
+            question_id: `mock_mcq_${n}`,
+            question:
+              n === 1
+                ? 'What is the primary benefit of Write-Ahead Logging (WAL) in SQLite?'
+                : `Mock question ${n}: which statement about SQLite storage is accurate?`,
             choices: [
-              { choice_id: 'A', option_text: 'Concurrent reads while writes occur' },
-              { choice_id: 'B', option_text: 'Disables ACID compliance' },
-              { choice_id: 'C', option_text: 'Decreases disk storage by 90%' },
-              { choice_id: 'D', option_text: 'Replaces the file system entirely' },
+              { choice_id: 'A', option_text: n === 1 ? 'Concurrent reads while writes occur' : `Accurate statement ${n}` },
+              { choice_id: 'B', option_text: n === 1 ? 'Disables ACID compliance' : `Inaccurate statement ${n}-B` },
+              { choice_id: 'C', option_text: n === 1 ? 'Decreases disk storage by 90%' : `Inaccurate statement ${n}-C` },
+              { choice_id: 'D', option_text: n === 1 ? 'Replaces the file system entirely' : `Inaccurate statement ${n}-D` },
             ],
             correct_answer_id: 'A',
-            explanation: 'WAL mode allows concurrent readers while a write transaction is executing.',
-          },
-        ],
+            explanation:
+              n === 1
+                ? 'WAL mode allows concurrent readers while a write transaction is executing.'
+                : `Choice A is the accurate statement for mock question ${n}.`,
+          };
+        }),
       });
 
       return {

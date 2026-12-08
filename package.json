@@ -9,6 +9,7 @@
     "dev:frontend": "pnpm --filter @quiz-forge/frontend dev",
     "build": "pnpm --filter @quiz-forge/shared build && pnpm --filter @quiz-forge/backend build && pnpm --filter @quiz-forge/frontend build",
     "test": "pnpm --recursive test",
+    "test:e2e": "pnpm --filter @quiz-forge/shared build && playwright test",
     "typecheck": "pnpm --filter @quiz-forge/shared build && pnpm --recursive typecheck",
     "db:generate": "pnpm --filter @quiz-forge/backend db:generate",
     "db:migrate": "pnpm --filter @quiz-forge/backend db:migrate",

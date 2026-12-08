@@ -42,6 +42,11 @@ Thumbs.db
 coverage/
 .vitest/
 
+# Playwright browser tests
+e2e/.tmp/
+test-results/
+playwright-report/
+
 # User assets & screenshots (local only)
 *.png
 *.jpg

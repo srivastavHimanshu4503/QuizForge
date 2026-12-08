@@ -1,7 +1,7 @@
 # QuizForge — Enterprise Full-Stack AI Assessment Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-222%2F222%20Passing%20(25%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-261%2F261%20Passing%20(29%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -144,7 +144,7 @@ flowchart TD
 
 ## 4. Default Demo Accounts
 
-QuizForge comes pre-configured with role-specific demo accounts:
+QuizForge comes pre-configured with role-specific demo accounts **in development and test environments only**. Production startup never seeds these accounts.
 
 | Role | Email | Password | Display Name | Permissions |
 | :--- | :--- | :--- | :--- | :--- |
@@ -184,11 +184,17 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 222 automated tests across 25 test suites
+# Run all 261 automated tests across 29 test suites
 pnpm test
 
 # Run strict monorepo TypeScript typecheck
 pnpm typecheck
+
+# Run browser smoke tests (desktop and phone-sized Chromium) against an
+# isolated backend, throwaway SQLite database, and the deterministic mock
+# LLM provider. Passkey tests use Chromium's virtual authenticator.
+# First run only: pnpm exec playwright install chromium
+pnpm test:e2e
 
 # Build frontend and backend production bundles
 pnpm build
