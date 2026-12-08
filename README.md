@@ -1,11 +1,13 @@
-# QuizForge — Enterprise Full-Stack AI Assessment Platform
+# QuizForge - Full-Stack AI Quiz and Learning Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-273%2F273%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-290%2F290%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**QuizForge** is an enterprise-grade, full-stack AI knowledge assessment, proctoring, and collaborative learning platform. It ingests content from diverse multi-modal sources—**PDF documents**, **live URLs**, **diagrams/infographics**, and **GitHub repositories**—to generate rigorous assessments, host real-time multiplayer arenas, power collaborative study rooms with interactive whiteboards, deliver computerized adaptive tests, and authenticate learners using FIDO2 biometric passkeys.
+**QuizForge** is a full-stack quiz and learning app. It uses an LLM to generate multiple-choice quizzes from a topic, a PDF, a web page or an image, and open-ended code review questions from a public GitHub repository. Around that it adds classrooms and assignments, live multiplayer quizzes, shared study rooms with a whiteboard, adaptive tests, flashcards, PDF certificates, SCORM export and passkey sign-in.
+
+It is a single-server application backed by SQLite. See [Deployment limits](#7-deployment-limits) before running it for real users.
 
 ---
 
@@ -16,49 +18,49 @@ quiz-forge/
 ├── packages/
 │   └── shared/           # Zod schemas, data contracts & inferred TypeScript types
 └── apps/
-    ├── backend/          # Fastify v5 + Drizzle ORM + SQLite (WAL mode) + Multi-LLM Layer
-    └── frontend/         # React 19 + Vite 6 + Tailwind CSS + WebAuthn + WebRTC Whiteboard
+    ├── backend/          # Fastify v5 + Drizzle ORM + SQLite (WAL mode) + LLM provider layer
+    └── frontend/         # React 19 + Vite 6 + Tailwind CSS
 ```
 
 ```mermaid
 flowchart TD
-    subgraph Client ["Frontend Client (React 19 + Vite 6 + Tailwind CSS)"]
+    subgraph Client ["Frontend (React 19 + Vite 6 + Tailwind CSS)"]
         UI_DASH["Dashboard & History"]
-        UI_AUTH["Biometric Passkeys (FIDO2 / WebAuthn Level 3)"]
-        UI_ARENA["Live Multiplayer Quiz Arena (WebSocket Battles)"]
-        UI_STUDY["Collaborative Study Rooms (WebRTC Whiteboard & Chat)"]
-        UI_CAT["Adaptive Testing Engine (Item Response Theory 3PL)"]
-        UI_CODE["Adversarial Code Review & Syntax Highlighting"]
-        UI_AUDIO["Socratic Audio Voice Tutor (Web Speech API)"]
-        UI_FLASH["Spaced Repetition Flashcards (SuperMemo SM-2)"]
+        UI_AUTH["Passkeys (WebAuthn)"]
+        UI_ARENA["Live Quiz Arena (WebSocket)"]
+        UI_STUDY["Study Rooms (WebSocket whiteboard & chat)"]
+        UI_CAT["Adaptive Tests (2-parameter IRT)"]
+        UI_CODE["Code Review Quizzes"]
+        UI_AUDIO["Voice Mode (Web Speech API)"]
+        UI_FLASH["Flashcards (SM-2)"]
     end
 
-    subgraph ReverseProxy ["Reverse Proxy (Nginx Alpine)"]
-        NGINX["Nginx SPA Router + Gzip + API / WebSocket Gateway"]
+    subgraph ReverseProxy ["Reverse Proxy (Nginx)"]
+        NGINX["SPA routing, gzip, API and WebSocket proxy"]
     end
 
     subgraph BackendAPI ["Fastify v5 Backend (Port 4000)"]
-        AUTH_R["/api/auth (Passkeys, JWT, CAPTCHA, RBAC)"]
-        QUIZ_R["/api/quizzes (Multi-modal Ingestion & Studio)"]
-        ARENA_R["/api/arena (Live Battles & WebSockets)"]
-        STUDY_R["/api/study-rooms (Collaborative Whiteboard & WebRTC)"]
-        CAT_R["/api/cat (Item Response Theory Engine)"]
-        CERT_R["/api/certificates (PDF Generation & Verification)"]
-        LMS_R["/api/lms (SCORM 1.2 / 2004 Packaging)"]
-        HEALTH_R["/api/health (Diagnostics, Memory & Latency)"]
+        AUTH_R["/api/auth (password, passkeys, CAPTCHA, roles)"]
+        QUIZ_R["/api/quizzes (generation, studio, adaptive)"]
+        ATTEMPT_R["/api/attempts (answers, scoring, adaptive steps)"]
+        ARENA_R["/api/arena (live sessions, WebSocket)"]
+        STUDY_R["/api/study-rooms (whiteboard, WebSocket)"]
+        CERT_R["/api/certificates (PDF certificates & verification)"]
+        LMS_R["/api (SCORM export, psychometrics, LTI registry)"]
+        HEALTH_R["/api/health (DB status, latency, memory)"]
     end
 
-    subgraph IngestionShield ["Ingestion & Security Defenses"]
-        SSRF["SSRF Defense Guard (DNS Pre-resolve & Private IP Filter)"]
-        MAGIC["Magic-Byte Validator (%PDF, PNG, JPEG, WebP)"]
-        RATE["Sliding-Window Rate Limiter & Threat Defense"]
+    subgraph IngestionShield ["Input Checks"]
+        SSRF["SSRF guard (DNS pre-resolve, private IP filter)"]
+        MAGIC["Magic-byte file checks (PDF, PNG, JPEG, WebP)"]
+        RATE["Fixed-window rate limits (in memory)"]
     end
 
-    subgraph MultiLLM ["Universal Pluggable LLM Layer"]
-        GEMINI["Google Gemini 2.5 Flash & Vision"]
-        GROQ["Groq (Llama 3.3 70B & GPT-OSS 120B)"]
-        NVIDIA["NVIDIA NIM (Llama 3.3 70B Instruct)"]
-        MOCK["Deterministic Offline Mock"]
+    subgraph MultiLLM ["LLM Providers"]
+        GEMINI["Google Gemini (default gemini-2.5-flash, vision)"]
+        GROQ["Groq (default openai/gpt-oss-120b)"]
+        NVIDIA["NVIDIA NIM (default meta/llama-3.3-70b-instruct)"]
+        MOCK["Deterministic offline mock"]
     end
 
     Client --> NGINX
@@ -69,91 +71,114 @@ flowchart TD
 
 ---
 
-## 2. Core Capabilities Across All 20 Milestones
+## 2. Features
 
-| Capability | Technical Implementation | Highlights |
-| :--- | :--- | :--- |
-| **📄 PDF Ingestion** | `pdf-parse` + Magic-byte validation | Validates `%PDF-` binary magic bytes; chunked background parsing with real-time job status polling. |
-| **🌐 URL Ingestion** | Cheerio + SSRF Defense Guard | DNS pre-resolution, loopback and private subnet rejection (RFC1918, RFC6598, cloud metadata 169.254.169.254). |
-| **🖼️ Image Ingestion** | Gemini Vision + Magic-byte validator | Verifies PNG, JPEG, WebP headers; multimodal visual understanding for diagrams, flowcharts, and notes. |
-| **💻 Code Review Quizzes** | GitHub Tree API + PrismJS highlighter | Adversarial code comprehension quizzes with line-by-line syntax highlighting and open-ended evaluation. |
-| **🎓 Classrooms & RBAC** | Role-based Fastify middleware | `teacher`, `student`, and `admin` roles; 6-character class codes; assignment deadlines; isolated retakes. |
-| **🛠️ Quiz Review Studio** | Human-in-the-loop editor | Edit questions, choices, and explanations; toggle `draft` / `published`; public shareable landing pages. |
-| **🛡️ Anti-Cheat Guard** | Fullscreen Proctoring API | Detects tab switching, blur events, window resizing, and developer tools inspection with proctor warnings. |
-| **📊 Deep Analytics** | Psychometric statistical engine | Discrimination index ($D$), point-biserial correlation, topic heatmaps, and full CSV/JSON export. |
-| **📜 PDF Certificates** | `pdf-lib` + QR code generator | Generates cryptographic verification certificates and student report cards with public `/verify/:code` links. |
-| **⚡ Live Quiz Arena** | Fastify WebSockets (`/api/arena/ws`) | Real-time multiplayer battle sessions with 6-digit PINs, live scoreboards, countdown timers, and confetti. |
-| **🎯 Adaptive Testing (CAT)**| Item Response Theory (IRT 3PL) | Dynamically calibrates question difficulty ($\beta$), user ability ($\theta$), and Standard Error ($SE$) per response. |
-| **📦 LMS / SCORM Packaging** | JSZip + SCORM 1.2 / 2004 manifests | Exports self-contained SCORM packages with `imsmanifest.xml` and interactive HTML quiz players for Moodle/Canvas. |
-| **💻 Interactive Code Sandbox** | Isolated Web Worker evaluation | Multi-language code runner supporting JavaScript, Python, and TypeScript with automated unit test assertions. |
-| **🎙️ AI Audio Voice Tutor** | Web Speech API (TTS & STT) | Voice-guided quiz player with real-time waveform visualization and socratic spoken feedback. |
-| **🧠 Spaced Repetition Flashcards** | SuperMemo SM-2 algorithm | Calculates repetition intervals, Easiness Factor ($EF$), and review scheduling for active recall mastery. |
-| **🔒 Enterprise Security** | OWASP Helmet + Sliding-Window Rate Limit | Defends against brute-force attacks, DDoS, SSRF, MIME-sniffing, and clickjacking (`frame-ancestors 'none'`). |
-| **👥 Collaborative Study Rooms** | WebRTC + WebSocket Whiteboard | Multi-user interactive canvas with vector strokes, undo/redo, laser pointer, room chat, and voice coordination. |
-| **🔑 Biometric WebAuthn Passkeys** | FIDO2 / W3C WebAuthn Level 3 | Passwordless login via Touch ID, Windows Hello, and YubiKeys; Signal API unknown credential synchronization. |
-| **🚀 Production Hardening** | Multi-stage Docker + Nginx Reverse Proxy | Sub-200kB initial chunk code splitting, WebSocket upgrade gateways, automated GitHub Actions CI pipeline. |
+| Feature | How it works |
+| :--- | :--- |
+| **PDF ingestion** | `pdf-parse` after a `%PDF-` magic-byte check. Parsing runs as a background job; the client polls `/api/jobs/:jobId`. |
+| **URL ingestion** | Cheerio. Hostnames are resolved first and loopback, private (RFC 1918), CGNAT (RFC 6598) and link-local/cloud-metadata addresses are rejected. |
+| **Image ingestion** | Vision-capable providers (Gemini, NVIDIA). PNG, JPEG and WebP headers are checked before upload. |
+| **Code review quizzes** | Reads up to 6 files from a **public** GitHub repository through the GitHub API, asks the LLM for open-ended questions, and grades free-text answers against a rubric. Rate-limited per user. |
+| **Classrooms & roles** | `student`, `teacher` and `admin` roles. Teachers create classrooms with 6-character join codes, assign quizzes with deadlines and attempt limits, and export a CSV gradebook. Public registration creates students only; teachers and admins are provisioned on the server. |
+| **Quiz review studio** | Edit questions, choices and explanations; publish with a share link. A quiz that learners have attempted is locked; revise it through an editable copy. |
+| **Focus tracking** | Counts window blur and tab-hidden events during a quiz, shows a warning, and records the count on the attempt. It does not use fullscreen mode or detect developer tools. |
+| **Item analysis** | Per-question facility (share answering correctly) and point-biserial discrimination for the quiz owner, plus topic heatmaps for students and (from assignment attempts only) for teachers. |
+| **PDF certificates & report cards** | `pdf-lib`. Certificates are issued at 70% or more. Each has a random 80-bit verification code that anyone can check at `/verify/:code`. The PDF is not digitally signed. |
+| **Live quiz arena** | WebSocket sessions with 6-digit PINs. Scores are computed on the server from server time. |
+| **Adaptive tests** | Two-parameter IRT (difficulty and discrimination). The next question maximizes Fisher information at the current ability estimate; only that question is accepted as the next answer. |
+| **SCORM export** | JSZip packages for SCORM 1.2 or 2004 (4th edition) with `imsmanifest.xml` and an HTML player. |
+| **LTI** | Admins can register LTI platforms. **Grade passback is not implemented** and returns `501`. |
+| **Voice mode** | Browser text-to-speech reads questions; speech recognition, where the browser supports it, accepts spoken commands. |
+| **Flashcards** | SM-2 scheduling. Decks can be built from your own quizzes, quizzes you have completed, or your missed questions. |
+| **Study rooms** | Shared whiteboard (strokes, undo of your own strokes, clear), cursors, raise hand, chat and a shared question. The mute button only shares mute status; there is no audio or video. |
+| **Passkeys** | WebAuthn registration and sign-in with discoverable credentials, and the WebAuthn Signal API to tell authenticators about deleted credentials. |
+| **Password reset** | Single-use 30-minute links sent through Brevo. Only token hashes are stored, and a reset signs out every session. |
+| **Security headers & limits** | Helmet on the API, `frame-ancestors 'none'` and related headers from Nginx, a 120 requests/min per-IP default limit with tighter limits on login, password reset, certificate verification and LLM routes. |
+| **Deployment** | Multi-stage Docker images, Nginx in front of the SPA and API, route-level code splitting, GitHub Actions CI with unit and browser tests. |
 
 ---
 
 ## 3. API Directory
 
 ### Authentication & Passkeys (`/api/auth`)
-- `POST /api/auth/register` — Register a new account (`student` or `teacher`).
-- `POST /api/auth/login` — Authenticate with email/password and receive `HttpOnly` cookie.
-- `POST /api/auth/logout` — Revoke active session.
-- `GET /api/auth/config` — Public login-page settings (whether demo accounts exist and password reset is available).
-- `POST /api/auth/forgot-password` — Email a single-use, 30-minute reset link via Brevo (same response whether or not the account exists).
-- `POST /api/auth/reset-password` — Set a new password from a reset link; signs out all existing sessions.
-- `GET /api/auth/me` — Retrieve active user session profile and role.
-- `POST /api/auth/passkey/register-options` — Generate WebAuthn passkey registration options.
-- `POST /api/auth/passkey/register-verify` — Verify attestation and register passkey credential.
-- `POST /api/auth/passkey/login-options` — Generate discoverable passkey assertion options.
-- `POST /api/auth/passkey/login-verify` — Verify biometric assertion and log user in.
-- `GET /api/auth/passkey/credentials` — List user's registered passkey credentials.
-- `PUT /api/auth/passkey/credentials/:id` — Rename passkey credential nickname.
-- `DELETE /api/auth/passkey/credentials/:id` — Revoke and delete passkey credential.
+- `POST /api/auth/register` - Create a student account.
+- `POST /api/auth/login` - Sign in with email, password and CAPTCHA; sets an `HttpOnly` cookie.
+- `POST /api/auth/logout` - Revoke the current session.
+- `GET /api/auth/config` - Public login-page settings (whether demo accounts exist and password reset is available).
+- `POST /api/auth/forgot-password` - Email a single-use, 30-minute reset link via Brevo (same response whether or not the account exists).
+- `POST /api/auth/reset-password` - Set a new password from a reset link; signs out all existing sessions.
+- `GET /api/auth/me` - Current user and role.
+- `POST /api/auth/passkey/register-options` - WebAuthn registration options.
+- `POST /api/auth/passkey/register-verify` - Verify attestation and save the passkey.
+- `POST /api/auth/passkey/login-options` - Discoverable passkey assertion options.
+- `POST /api/auth/passkey/login-verify` - Verify the assertion and sign in.
+- `GET /api/auth/passkey/credentials` - List your passkeys.
+- `PUT /api/auth/passkey/credentials/:id` - Rename a passkey.
+- `DELETE /api/auth/passkey/credentials/:id` - Delete a passkey.
 
-### Quiz Ingestion & Execution (`/api/quizzes`, `/api/attempts`)
-- `POST /api/quizzes/generate` — Generate quiz from topic prompt.
-- `POST /api/quizzes/generate/pdf` — Multipart upload for PDF document processing.
-- `POST /api/quizzes/generate/url` — Ingest web page with SSRF firewall guard.
-- `POST /api/quizzes/generate/image` — Ingest image with multimodal vision parsing.
-- `GET /api/jobs/:jobId` — Poll status of asynchronous generation pipelines.
-- `GET /api/quizzes/:quizId/studio` — Review quiz questions, answers, and explanations.
-- `PUT /api/quizzes/:quizId/studio` — Save modifications to questions and answers (rejected with `409 QUIZ_HAS_ATTEMPTS` once learners have taken the quiz).
-- `POST /api/quizzes/:quizId/duplicate` — Copy a quiz into a private, editable draft (use this to revise a locked quiz).
-- `POST /api/quizzes/:quizId/publish` — Publish quiz and generate public share link.
-- `GET /api/attempts/:attemptId` — Fetch sanitized active question set.
-- `PATCH /api/attempts/:attemptId/answers` — Autosave choice selection.
-- `POST /api/attempts/:attemptId/submit` — Finalize attempt and compute score.
+### Quizzes & Attempts (`/api/quizzes`, `/api/attempts`)
+- `POST /api/quizzes/generate` - Generate a quiz from a topic.
+- `POST /api/quizzes/generate/pdf` - Generate from an uploaded PDF (multipart).
+- `POST /api/quizzes/generate/url` - Generate from a web page.
+- `POST /api/quizzes/generate/image` - Generate from an image.
+- `GET /api/jobs/:jobId` - Poll a background generation job.
+- `GET /api/quizzes/:quizId/studio` - Review questions, answers and explanations.
+- `PUT /api/quizzes/:quizId/studio` - Save edits (rejected with `409 QUIZ_HAS_ATTEMPTS` once learners have taken the quiz).
+- `POST /api/quizzes/:quizId/duplicate` - Copy a quiz into a private, editable draft (use this to revise a locked quiz).
+- `POST /api/quizzes/:quizId/publish` - Publish and create a share link.
+- `GET /api/attempts/:attemptId` - Active attempt without answer keys.
+- `PATCH /api/attempts/:attemptId/answers` - Autosave a choice.
+- `POST /api/attempts/:attemptId/submit` - Finish the attempt and score it.
 
-### Real-Time Live Quiz Arena & Study Rooms (`/api/arena`, `/api/study-rooms`)
-- `POST /api/arena/sessions` — Host creates a new multiplayer arena battle.
-- `GET /api/arena/sessions/:pin` — Query arena lobby status and players.
-- `GET /api/arena/ws` — WebSocket gateway for live multiplayer question streaming and scoreboard.
-- `POST /api/study-rooms` — Create collaborative study room with whiteboard.
-- `GET /api/study-rooms/ws` — WebSocket gateway for vector strokes, chat, cursors, and WebRTC signaling.
+### Adaptive Tests (`/api/quizzes`, `/api/attempts`)
+- `POST /api/quizzes/generate-adaptive` - Generate an item pool and start an adaptive attempt.
+- `GET /api/attempts/:attemptId/adaptive-next` - Next question for the current ability estimate.
+- `POST /api/attempts/:attemptId/adaptive-answer` - Answer the served question and update the estimate.
+- `GET /api/attempts/:attemptId/adaptive-trajectory` - Ability estimate after each step.
 
-### Adaptive Testing & LMS (`/api/cat`, `/api/lms`, `/api/certificates`)
-- `POST /api/cat/sessions/start` — Start Computerized Adaptive Test session (IRT 3PL).
-- `POST /api/cat/sessions/:sessionId/respond` — Submit response and receive calibrated next question.
-- `GET /api/lms/scorm/:quizId` — Download packaged SCORM 1.2 or 2004 ZIP archive.
-- `GET /api/certificates/:attemptId/pdf` — Download cryptographically signed PDF certificate.
-- `GET /api/certificates/verify/:code` — Public endpoint to verify certificate authenticity.
+### Code Review Quizzes (`/api/code-quizzes`)
+- `POST /api/code-quizzes/generate` - Generate questions from a public GitHub repository (10 per hour per user).
+- `GET /api/code-quizzes/attempts/:attemptId` - Active attempt.
+- `POST /api/code-quizzes/attempts/:attemptId/answers` - Submit and grade an answer (30 per 10 minutes per user).
+- `POST /api/code-quizzes/attempts/:attemptId/submit` - Finish the attempt.
+- `GET /api/code-quizzes/attempts/:attemptId/results` - Results and rubric, after submission.
 
-### System Diagnostics (`/api/health`)
-- `GET /api/health` — Returns comprehensive system diagnostics: database connection status, query latency, memory consumption, uptime, and environment.
+### Live Arena & Study Rooms (`/api/arena`, `/api/study-rooms`)
+- `POST /api/arena/sessions` - Host creates a session.
+- `POST /api/arena/join` - Join with a PIN and nickname.
+- `GET /api/arena/:pin/state` - Lobby and scoreboard state.
+- `POST /api/arena/:pin/start`, `/end-question`, `/next` - Host controls.
+- `POST /api/arena/:pin/answer` - Player answers the current question.
+- `GET /api/arena/ws` - WebSocket for live updates.
+- `POST /api/study-rooms` - Create a study room.
+- `GET /api/study-rooms/:roomIdOrCode` - Room details.
+- `POST /api/study-rooms/:roomId/end` - Host ends the room.
+- `GET /api/study-rooms/ws` - WebSocket for whiteboard, chat and cursors.
+
+### Certificates, LMS & Analytics
+- `GET /api/certificates/:attemptId/meta` - Certificate eligibility.
+- `GET /api/certificates/:attemptId/pdf` - Download the certificate PDF.
+- `GET /api/certificates/:attemptId/report-card` - Download the report card PDF (completed attempts only).
+- `GET /api/certificates/verify/:code` - Public certificate check (20 per minute per IP).
+- `GET /api/quizzes/:quizId/export/scorm?version=1.2|2004_4th` - Download a SCORM package.
+- `GET /api/quizzes/:quizId/psychometrics` - Item analysis for the quiz owner.
+- `GET|POST /api/lti/platforms` - List or register LTI platforms (admin).
+- `POST /api/lti/grade-passback` - Not implemented; returns `501`.
+- `GET /api/analytics/...` - Student and classroom heatmaps; `POST /api/analytics/remedial-quiz` generates practice on weak topics.
+
+### Health (`/api/health`)
+- `GET /api/health` - Database status and latency, memory use, uptime and environment.
 
 ---
 
 ## 4. Default Demo Accounts
 
-QuizForge comes pre-configured with role-specific demo accounts **in development and test environments only**. Production startup never seeds these accounts.
+Demo accounts are created **in development and test only**. Production startup never creates them, and the login page hides the demo shortcuts there.
 
-| Role | Email | Password | Display Name | Permissions |
+| Role | Email | Password | Display Name | Can |
 | :--- | :--- | :--- | :--- | :--- |
-| **Teacher (Instructor)** | `teacher@quizforge.dev` | `QuizForge2026!` | Prof. Alan Turing | Create classrooms, issue assignments, review studio, host live arenas. |
-| **Student (Learner)** | `student@quizforge.dev` | `QuizForge2026!` | Ada Lovelace | Enroll in classrooms, take quizzes, battle in live arenas, join study rooms. |
+| **Teacher** | `teacher@quizforge.dev` | `QuizForge2026!` | Prof. Alan Turing | Create classrooms, assign quizzes, use the review studio, host arenas. |
+| **Student** | `student@quizforge.dev` | `QuizForge2026!` | Ada Lovelace | Join classrooms, take quizzes, play in arenas, join study rooms. |
 
 ---
 
@@ -177,29 +202,31 @@ cp .env.example .env
 # Edit .env with your GEMINI_API_KEY, GROQ_API_KEY, or NVIDIA_API_KEY.
 # For password reset emails, also set BREVO_API_KEY and EMAIL_FROM_ADDRESS
 # (a Brevo-verified sender). Without them, development prints reset links
-# to the server log.
+# to the server log and production turns password reset off.
+# GITHUB_TOKEN is optional and only raises GitHub API rate limits; private
+# repositories are refused either way.
 
-# 4. Run database migrations and seed demo accounts
+# 4. Run database migrations
 pnpm db:migrate
 
-# 5. Start development servers
+# 5. Start development servers (demo accounts are created on startup outside production)
 pnpm dev
 ```
 
-- **Frontend Client:** `http://localhost:5173`
+- **Frontend:** `http://localhost:5173`
 - **Backend API:** `http://localhost:4000`
 
 ### Automated Verification
 ```bash
-# Run all 273 automated tests across 30 test suites
+# Run all 290 backend tests across 30 test files
 pnpm test
 
-# Run strict monorepo TypeScript typecheck
+# TypeScript typecheck across the monorepo
 pnpm typecheck
 
-# Run browser smoke tests (desktop and phone-sized Chromium) against an
-# isolated backend, throwaway SQLite database, and the deterministic mock
-# LLM provider. Passkey tests use Chromium's virtual authenticator.
+# Browser tests (desktop and phone-sized Chromium) against an isolated
+# backend, a throwaway SQLite database and the deterministic mock LLM.
+# Passkey tests use Chromium's virtual authenticator.
 # First run only: pnpm exec playwright install chromium
 pnpm test:e2e
 
@@ -211,16 +238,23 @@ pnpm build
 
 ## 6. Production Docker Deployment
 
-Deploy QuizForge using the multi-stage containerized stack with Nginx:
-
 ```bash
 docker compose up -d --build
 ```
 
-Access the production deployment at `http://localhost`. All SQLite database data is stored in the persistent volume `quizforge-data`.
+The app is served at `http://localhost`. SQLite data is stored in the `quizforge-data` volume.
 
 ---
 
-## 7. License
+## 7. Deployment Limits
+
+- **Run one API process.** Live arena and study room connections, whiteboard strokes, background generation jobs, used-CAPTCHA tracking and rate-limit counters are held in process memory. Several replicas behind a load balancer would split rooms and allow CAPTCHA reuse, and a restart drops in-progress jobs and rooms.
+- **SQLite** suits a single server with modest traffic. Back up the `quizforge-data` volume.
+- **LTI grade passback** is not implemented (`501`).
+- **LLM output** grades code-review answers and writes quiz questions. Review generated quizzes in the studio before relying on them for assessment.
+
+---
+
+## 8. License
 
 This project is licensed under the MIT License.
