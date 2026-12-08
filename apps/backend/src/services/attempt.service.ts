@@ -1,6 +1,15 @@
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
 import { db } from '../db/index';
-import { quizAttempts, quizzes, questions, choices, attemptAnswers, codeAttempts, codeQuizzes } from '../db/schema/index';
+import {
+  quizAttempts,
+  quizzes,
+  questions,
+  choices,
+  attemptAnswers,
+  codeAttempts,
+  codeQuizzes,
+  quizAssignments,
+} from '../db/schema/index';
 import {
   ActiveAttempt,
   AttemptResult,
@@ -34,6 +43,26 @@ export function isPastTimeLimit(
   const deadline =
     new Date(attempt.startedAt).getTime() + attempt.timeLimitMinutes * 60_000 + TIME_LIMIT_GRACE_MS;
   return now > deadline;
+}
+
+/**
+ * True when the attempt belongs to a classroom assignment whose due date has
+ * passed (with the same grace period as the time limit). Like the time limit,
+ * this stops answer changes; the learner can still submit what was saved in time.
+ */
+export function isPastAssignmentDueDate(
+  attempt: { assignmentId: string | null },
+  database = db,
+  now: number = Date.now()
+): boolean {
+  if (!attempt.assignmentId) return false;
+  const assignment = database
+    .select({ dueDate: quizAssignments.dueDate })
+    .from(quizAssignments)
+    .where(eq(quizAssignments.id, attempt.assignmentId))
+    .get();
+  if (!assignment?.dueDate) return false;
+  return now > new Date(assignment.dueDate).getTime() + TIME_LIMIT_GRACE_MS;
 }
 
 export class AttemptService {
@@ -183,6 +212,14 @@ export class AttemptService {
         'The time limit for this attempt has expired. Please submit your quiz.',
         400,
         'ATTEMPT_TIME_EXPIRED'
+      );
+    }
+
+    if (isPastAssignmentDueDate(attempt, database)) {
+      throw new AttemptError(
+        'The assignment deadline has passed. Please submit your quiz.',
+        400,
+        'ASSIGNMENT_OVERDUE'
       );
     }
 

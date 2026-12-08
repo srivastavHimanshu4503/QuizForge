@@ -2,6 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { buildApp } from '../app';
 import { registerTestUser } from './auth-test-utils';
+import { eq } from 'drizzle-orm';
+import { db } from '../db/index';
+import { quizAssignments } from '../db/schema/index';
 
 describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
   let app: FastifyInstance;
@@ -138,6 +141,28 @@ describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
     expect(res.statusCode).toBe(409);
     const body = JSON.parse(res.payload);
     expect(body.error.code).toBe('ALREADY_ENROLLED');
+  });
+
+  it('rate-limits join-code attempts per user', async () => {
+    const newcomer = await registerTestUser(app, {
+      email: `newcomer.${runId}@university.edu`,
+      password: 'Password123!',
+      displayName: 'New Student',
+    });
+    const join = (cookie: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/classrooms/join',
+        headers: { cookie },
+        payload: { code: 'ZZZZZZ' },
+      });
+
+    // Alice already tried to join twice above; the newcomer starts with a full budget.
+    const alice = await join(studentCookie);
+    const fresh = await join(newcomer.cookie);
+    const limit = Number(fresh.headers['x-ratelimit-limit']);
+    expect(Number(fresh.headers['x-ratelimit-remaining'])).toBe(limit - 1);
+    expect(Number(alice.headers['x-ratelimit-remaining'])).toBe(limit - 3);
   });
 
   it('teacher generates a master quiz to be assigned', async () => {
@@ -537,6 +562,97 @@ describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
     expect(studentEntry.tabSwitchCount).toBe(4);
     expect(studentEntry.isTimedOut).toBe(true);
     expect(studentEntry.timeLimitMinutes).toBe(10);
+  });
+
+  it('shows quiz share codes and classmate emails to the teacher only', async () => {
+    const publishRes = await app.inject({
+      method: 'POST',
+      url: `/api/quizzes/${quizId}/publish`,
+      headers: { cookie: teacherCookie },
+    });
+    expect(publishRes.statusCode).toBe(200);
+
+    const details = async (cookie: string) => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/classrooms/${classroomId}`,
+        headers: { cookie },
+      });
+      expect(res.statusCode).toBe(200);
+      return JSON.parse(res.payload).data;
+    };
+
+    const teacherView = await details(teacherCookie);
+    const teacherAssignment = teacherView.assignments.find((a: any) => a.id === assignmentId);
+    expect(teacherAssignment.shareCode).toBeTruthy();
+    expect(teacherView.members[0].studentEmail).toBe(studentEmail);
+
+    // A student with the share code could take the quiz outside the assignment,
+    // without its attempt limit or time limit, and see every answer.
+    const studentView = await details(studentCookie);
+    const studentAssignment = studentView.assignments.find((a: any) => a.id === assignmentId);
+    expect(studentAssignment.shareCode).toBeNull();
+    expect(studentView.members[0].studentName).toBe('Alice Student');
+    expect(studentView.members[0].studentEmail).toBeUndefined();
+    expect(JSON.stringify(studentView)).not.toContain(teacherAssignment.shareCode);
+  });
+
+  it('stops answer changes after the assignment deadline but still accepts the submission', async () => {
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/classrooms/assignments',
+      headers: { cookie: teacherCookie },
+      payload: {
+        classroomId,
+        quizId,
+        quizType: 'mcq',
+        title: 'Deadline check',
+        dueDate: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        maxAttempts: 1,
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const deadlineAssignmentId = JSON.parse(createRes.payload).data.id;
+
+    const startRes = await app.inject({
+      method: 'POST',
+      url: `/api/classrooms/assignments/${deadlineAssignmentId}/start`,
+      headers: { cookie: studentCookie },
+    });
+    expect(startRes.statusCode).toBe(201);
+    const attemptId = JSON.parse(startRes.payload).data.attemptId;
+    const attemptRes = await app.inject({
+      method: 'GET',
+      url: `/api/attempts/${attemptId}`,
+      headers: { cookie: studentCookie },
+    });
+    const questionId = JSON.parse(attemptRes.payload).data.questions[0].question_id;
+
+    const save = () =>
+      app.inject({
+        method: 'PATCH',
+        url: `/api/attempts/${attemptId}/answers`,
+        headers: { cookie: studentCookie },
+        payload: { questionId, selectedChoiceId: 'A' },
+      });
+    expect((await save()).statusCode).toBe(200);
+
+    // The deadline passes while the attempt is still open.
+    db.update(quizAssignments)
+      .set({ dueDate: new Date(Date.now() - 60 * 60 * 1000).toISOString() })
+      .where(eq(quizAssignments.id, deadlineAssignmentId))
+      .run();
+
+    const late = await save();
+    expect(late.statusCode).toBe(400);
+    expect(JSON.parse(late.payload).error.code).toBe('ASSIGNMENT_OVERDUE');
+
+    const submitRes = await app.inject({
+      method: 'POST',
+      url: `/api/attempts/${attemptId}/submit`,
+      headers: { cookie: studentCookie },
+    });
+    expect(submitRes.statusCode).toBe(200);
   });
 
   it('allows teacher to delete an assignment via DELETE /api/classrooms/assignments/:id', async () => {

@@ -74,7 +74,7 @@ export function ClassroomsPage() {
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
   const [classDetails, setClassDetails] = useState<{
     classroom: ClassroomDto;
-    members: { studentId: string; studentName: string; studentEmail: string; joinedAt: string }[];
+    members: { studentId: string; studentName: string; studentEmail?: string; joinedAt: string }[];
     assignments: ClassroomAssignmentSummaryDto[];
   } | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
@@ -1471,7 +1471,9 @@ export function ClassroomsPage() {
                               </div>
                               <div>
                                 <span className="font-bold text-[#1E293B] dark:text-[#F8FAFC] block">{m.studentName}</span>
-                                <span className="text-[#696F79] dark:text-slate-400 text-[11px] font-medium">{m.studentEmail}</span>
+                                {m.studentEmail && (
+                                  <span className="text-[#696F79] dark:text-slate-400 text-[11px] font-medium">{m.studentEmail}</span>
+                                )}
                               </div>
                             </div>
                             <span className="text-[#696F79] dark:text-slate-400 text-[11px] font-medium">

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { eq, and, sql, desc, inArray } from 'drizzle-orm';
 import { db } from '../db/index';
 import {
@@ -45,7 +46,7 @@ export class ClassroomService {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Exclude ambiguous chars (I, 1, O, 0)
     let result = '';
     for (let i = 0; i < length; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
+      result += chars.charAt(crypto.randomInt(chars.length));
     }
     return result;
   }
@@ -273,7 +274,8 @@ export class ClassroomService {
     database = db
   ): Promise<{
     classroom: ClassroomDto;
-    members: { studentId: string; studentName: string; studentEmail: string; joinedAt: string }[];
+    /** studentEmail is only included for the classroom's teacher. */
+    members: { studentId: string; studentName: string; studentEmail?: string; joinedAt: string }[];
     assignments: {
       id: string;
       title: string;
@@ -347,8 +349,11 @@ export class ClassroomService {
       .all();
 
     const enrichedAssignments: ClassroomAssignmentSummaryDto[] = assignmentList.map((a) => {
+      // The share code starts the quiz outside the assignment, with no attempt
+      // limit or time limit and with the full answer review, so only the
+      // teacher gets it.
       let shareCode: string | null = null;
-      if (a.quizType === 'mcq') {
+      if (isTeacher && a.quizType === 'mcq') {
         const q = database
           .select({ shareCode: quizzes.shareCode })
           .from(quizzes)
@@ -374,7 +379,8 @@ export class ClassroomService {
         assignmentCount: assignmentList.length,
         createdAt: classroom.createdAt,
       },
-      members,
+      // Classmates see each other's names, but email addresses stay with the teacher.
+      members: isTeacher ? members : members.map(({ studentEmail: _email, ...rest }) => rest),
       assignments: enrichedAssignments,
     };
   }
@@ -1242,7 +1248,8 @@ export class ClassroomService {
     const escapeCsv = (val: string | number | null | undefined): string => {
       if (val === null || val === undefined) return '""';
       let str = String(val).replace(/"/g, '""');
-      if (['=', '+', '-', '@'].some((char) => str.startsWith(char))) {
+      // Spreadsheets treat these leading characters as the start of a formula.
+      if (['=', '+', '-', '@', '\t', '\r'].some((char) => str.startsWith(char))) {
         str = `'${str}`;
       }
       return `"${str}"`;
