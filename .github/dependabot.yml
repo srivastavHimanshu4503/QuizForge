@@ -15,6 +15,12 @@ updates:
     # compromised releases are more likely to be caught first.
     cooldown:
       default-days: 7
+    ignore:
+      # Type definitions must match the Node version the app runs on (22 LTS).
+      # Newer majors would let code use APIs that do not exist on Node 22.
+      - dependency-name: '@types/node'
+        update-types:
+          - version-update:semver-major
     groups:
       # One pull request for all minor and patch updates; each major update
       # gets its own, since those can need code changes.
