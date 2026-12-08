@@ -1,7 +1,7 @@
 # QuizForge - Full-Stack AI Quiz and Learning Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-291%2F291%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-294%2F294%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -218,7 +218,7 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 291 backend tests across 30 test files
+# Run all 294 backend tests across 30 test files
 pnpm test
 
 # TypeScript typecheck across the monorepo

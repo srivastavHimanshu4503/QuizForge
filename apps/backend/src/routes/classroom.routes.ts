@@ -1,4 +1,4 @@
-import { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import {
   createClassroomSchema,
   joinClassroomSchema,
@@ -6,6 +6,16 @@ import {
   updateAssignmentSchema,
 } from '@quiz-forge/shared';
 import { classroomService, ClassroomError } from '../services/classroom.service';
+import { env } from '../config/env';
+
+// Join codes are short, so slow down guessing: 10 tries per 10 minutes per user.
+// The preHandler hook runs after authentication, so request.user is set.
+const JOIN_RATE_LIMIT = {
+  max: env.NODE_ENV === 'test' ? 1000 : 10,
+  timeWindow: '10 minutes',
+  hook: 'preHandler' as const,
+  keyGenerator: (request: FastifyRequest) => request.user?.id ?? request.ip,
+};
 
 export const classroomRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // All classroom routes require authentication
@@ -161,7 +171,7 @@ export const classroomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
   );
 
   // POST /api/classrooms/join (Student)
-  app.post('/join', async (request, reply) => {
+  app.post('/join', { config: { rateLimit: JOIN_RATE_LIMIT } }, async (request, reply) => {
     const parseResult = joinClassroomSchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({
