@@ -255,7 +255,7 @@ export function ArenaHostPage() {
             <div className="space-y-3">
               <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#1935CA]/20 text-[#38BDF8] text-xs font-bold border border-[#1935CA]/40">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Join at quizforge.app/arena</span>
+                <span>Join at {window.location.host}/arena</span>
               </span>
               <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-white">
                 Enter PIN: <span className="text-[#38BDF8] font-mono">{state.pin}</span>

@@ -30,6 +30,9 @@ test('guest plays a live arena with a server-issued participant identity', async
 
   await host.goto(`/arena/host/${pin}`);
   await expect(host.getByRole('heading', { name: new RegExp(`Enter PIN: ${pin}`) })).toBeVisible();
+  // The join hint names the host players can actually reach, not a hardcoded domain.
+  const joinHost = new URL(host.url()).host;
+  await expect(host.getByText(`Join at ${joinHost}/arena`)).toBeVisible();
 
   // Guest joins in a separate, signed-out browser context.
   const guestContext = await newContext(browser);
