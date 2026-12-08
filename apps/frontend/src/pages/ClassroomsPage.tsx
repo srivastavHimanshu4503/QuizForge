@@ -31,7 +31,6 @@ import {
   FileText,
   Globe,
   Image as ImageIcon,
-  Code2,
   FileQuestion,
   Download,
   BarChart2,
@@ -42,13 +41,14 @@ import {
   Clock,
   Swords,
   Flame,
+  RefreshCw,
+  UserMinus,
 } from 'lucide-react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { GenerateQuizModal } from '../components/quiz/GenerateQuizModal';
 import { PdfQuizModal } from '../components/quiz/PdfQuizModal';
 import { UrlQuizModal } from '../components/quiz/UrlQuizModal';
 import { ImageQuizModal } from '../components/quiz/ImageQuizModal';
-import { CodeQuizModal } from '../components/code-quiz/CodeQuizModal';
 
 export function ClassroomsPage() {
   const { user } = useAuth();
@@ -90,7 +90,7 @@ export function ClassroomsPage() {
   const [myQuizzes, setMyQuizzes] = useState<CreatedQuizSummaryDto[]>([]);
 
   // Generation launcher modals inside classroom
-  const [activeCreationModal, setActiveCreationModal] = useState<'topic' | 'pdf' | 'url' | 'image' | 'code' | null>(null);
+  const [activeCreationModal, setActiveCreationModal] = useState<'topic' | 'pdf' | 'url' | 'image' | null>(null);
 
   // Edit Assignment Modal
   const [editingAssignment, setEditingAssignment] = useState<ClassroomAssignmentSummaryDto | null>(null);
@@ -219,15 +219,17 @@ export function ClassroomsPage() {
     try {
       const res = await apiClient.get<{ quizzes: CreatedQuizSummaryDto[] }>('/api/quizzes/mine');
       if (res && res.quizzes) {
-        setMyQuizzes(res.quizzes);
-        if (res.quizzes.length > 0 && !assignQuizId) {
-          const first = res.quizzes[0];
+        // Only multiple-choice quizzes can be assigned to a classroom.
+        const assignable = res.quizzes.filter((q) => q.quizType === 'mcq');
+        setMyQuizzes(assignable);
+        if (assignable.length > 0 && !assignQuizId) {
+          const first = assignable[0];
           if (first) {
             setAssignQuizId(first.id);
             setAssignTitle(`Homework: ${first.topic}`);
           }
         }
-        return res.quizzes;
+        return assignable;
       }
     } catch {
       // Fallback
@@ -305,17 +307,15 @@ export function ClassroomsPage() {
     if (!selectedClassId || !assignQuizId || !assignTitle.trim()) return;
     setIsSubmitting(true);
     try {
-      const selectedQuiz = myQuizzes.find((q) => q.id === assignQuizId);
       await apiClient.post<AssignmentDto>('/api/classrooms/assignments', {
         classroomId: selectedClassId,
         quizId: assignQuizId,
-        quizType: selectedQuiz?.quizType || 'mcq',
+        quizType: 'mcq',
         title: assignTitle.trim(),
         maxAttempts: Number(assignMaxAttempts),
         timeLimitMinutes: assignTimeLimit ? Number(assignTimeLimit) : null,
         shuffleQuestions: assignShuffle,
         dueDate: assignDueDate ? new Date(assignDueDate).toISOString() : undefined,
-        showFeedbackImmediately: true,
       });
       setShowAssignModal(false);
       setAssignTimeLimit('');
@@ -376,6 +376,28 @@ export function ClassroomsPage() {
       fetchClassrooms();
     } catch (err) {
       alert(err instanceof ApiError ? err.message : 'Failed to delete classroom.');
+    }
+  };
+
+  const handleRotateCode = async (classroomId: string) => {
+    if (!window.confirm('Create a new join code? The current code will stop working. Students already in the class stay enrolled.')) return;
+    try {
+      await apiClient.post(`/api/classrooms/${classroomId}/rotate-code`, {});
+      fetchClassDetails(classroomId);
+      fetchClassrooms();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'Failed to create a new join code.');
+    }
+  };
+
+  const handleRemoveMember = async (classroomId: string, studentId: string, studentName: string) => {
+    if (!window.confirm(`Remove ${studentName} from this classroom? They lose access to its assignments. Their past attempts are kept.`)) return;
+    try {
+      await apiClient.delete(`/api/classrooms/${classroomId}/members/${studentId}`);
+      fetchClassDetails(classroomId);
+      if (activeTab === 'gradebook') fetchGradebook(classroomId);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'Failed to remove student.');
     }
   };
 
@@ -589,6 +611,16 @@ export function ClassroomsPage() {
                               <Copy className="w-4 h-4" />
                             )}
                           </button>
+                          {isTeacher && (
+                            <button
+                              onClick={() => handleRotateCode(classDetails.classroom.id)}
+                              className="p-1 rounded text-slate-400 hover:text-[#1935CA] dark:hover:text-[#38BDF8] hover:bg-[#EEF2FF] dark:hover:bg-slate-700 transition"
+                              title="Create a new join code"
+                              aria-label="Create a new join code"
+                            >
+                              <RefreshCw className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -1476,9 +1508,21 @@ export function ClassroomsPage() {
                                 )}
                               </div>
                             </div>
-                            <span className="text-[#696F79] dark:text-slate-400 text-[11px] font-medium">
-                              Joined {new Date(m.joinedAt).toLocaleDateString()}
-                            </span>
+                            <div className="flex items-center gap-3">
+                              <span className="text-[#696F79] dark:text-slate-400 text-[11px] font-medium">
+                                Joined {new Date(m.joinedAt).toLocaleDateString()}
+                              </span>
+                              {isTeacher && (
+                                <button
+                                  onClick={() => handleRemoveMember(classDetails.classroom.id, m.studentId, m.studentName)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                                  title={`Remove ${m.studentName}`}
+                                  aria-label={`Remove ${m.studentName} from the classroom`}
+                                >
+                                  <UserMinus className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1639,7 +1683,7 @@ export function ClassroomsPage() {
                 <p className="text-[11px] text-[#696F79] dark:text-slate-400 leading-relaxed">
                   Generate questions from any source below and immediately attach them to this classroom:
                 </p>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setActiveCreationModal('topic')}
@@ -1672,14 +1716,7 @@ export function ClassroomsPage() {
                     <ImageIcon className="w-4 h-4 text-[#1935CA] dark:text-[#38BDF8] mb-1 group-hover:scale-110 transition" />
                     <span className="text-[11px] font-bold text-[#1E293B] dark:text-[#F8FAFC]">Diagram</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveCreationModal('code')}
-                    className="p-2 rounded-xl bg-white dark:bg-[#151C2C] border border-slate-200 dark:border-slate-700 hover:border-[#1935CA] dark:hover:border-[#38BDF8] hover:bg-[#EEF2FF] dark:hover:bg-slate-700 text-left transition flex flex-col items-center text-center group"
-                  >
-                    <Code2 className="w-4 h-4 text-[#1935CA] dark:text-[#38BDF8] mb-1 group-hover:scale-110 transition" />
-                    <span className="text-[11px] font-bold text-[#1E293B] dark:text-[#F8FAFC]">Code Review</span>
-                  </button>
+
                 </div>
               </div>
 
@@ -2180,11 +2217,7 @@ export function ClassroomsPage() {
           onClose={() => setActiveCreationModal(null)}
           onQuizCreated={handleQuizCreatedForClassroom}
         />
-        <CodeQuizModal
-          isOpen={activeCreationModal === 'code'}
-          onClose={() => setActiveCreationModal(null)}
-          onQuizCreated={handleQuizCreatedForClassroom}
-        />
+
       </div>
     </AppLayout>
   );

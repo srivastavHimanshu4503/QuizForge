@@ -1,7 +1,7 @@
 # QuizForge - Full-Stack AI Quiz and Learning Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-294%2F294%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-297%2F297%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -79,7 +79,7 @@ flowchart TD
 | **URL ingestion** | Cheerio. Hostnames are resolved first and loopback, private (RFC 1918), CGNAT (RFC 6598) and link-local/cloud-metadata addresses are rejected. |
 | **Image ingestion** | Vision-capable providers (Gemini, NVIDIA). PNG, JPEG and WebP headers are checked before upload. |
 | **Code review quizzes** | Reads up to 6 files from a **public** GitHub repository through the GitHub API, asks the LLM for open-ended questions, and grades free-text answers against a rubric. Rate-limited per user. |
-| **Classrooms & roles** | `student`, `teacher` and `admin` roles. Teachers create classrooms with 6-character join codes, assign quizzes with deadlines and attempt limits, and export a CSV gradebook. Public registration creates students only; teachers and admins are provisioned on the server. |
+| **Classrooms & roles** | `student`, `teacher` and `admin` roles. Teachers create classrooms with 6-character join codes, assign multiple-choice quizzes with deadlines and attempt limits, remove students, replace a leaked join code, and export a CSV gradebook. Code review quizzes cannot be assigned yet. Public registration creates students only; teachers and admins are provisioned on the server. |
 | **Quiz review studio** | Edit questions, choices and explanations; publish with a share link. A quiz that learners have attempted is locked; revise it through an editable copy. |
 | **Focus tracking** | Counts window blur and tab-hidden events during a quiz, shows a warning, and records the count on the attempt. It does not use fullscreen mode or detect developer tools. |
 | **Item analysis** | Per-question facility (share answering correctly) and point-biserial discrimination for the quiz owner, plus topic heatmaps for students and (from assignment attempts only) for teachers. |
@@ -218,7 +218,7 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 294 backend tests across 30 test files
+# Run all 297 backend tests across 30 test files
 pnpm test
 
 # TypeScript typecheck across the monorepo
