@@ -79,7 +79,7 @@ export interface ClassroomHeatmapResponseDto {
 }
 
 export const generateRemedialQuizSchema = z.object({
-  targetTopic: z.string().optional(),
+  targetTopic: z.string().trim().min(2).max(255).optional(),
   questionCount: z.number().int().min(1).max(20).default(5),
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
   provider: z.string().optional(),
