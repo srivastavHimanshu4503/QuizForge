@@ -1,14 +1,32 @@
-import { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { generateCodeQuizSchema, submitCodeAnswerSchema } from '@quiz-forge/shared';
 import { codeQuizService, CodeQuizError } from '../services/code-quiz.service';
 import { answerEvaluationService, AnswerEvaluationError } from '../services/answer-eval.service';
+import { env } from '../config/env';
+
+// Both endpoints call the LLM (and generation also calls the GitHub API), so cap
+// them per signed-in user rather than per IP. The preHandler hook runs after
+// authentication, so request.user is available to the key generator.
+const perUserKey = (request: FastifyRequest) => request.user?.id ?? request.ip;
+const GENERATE_RATE_LIMIT = {
+  max: env.NODE_ENV === 'test' ? 1000 : 10,
+  timeWindow: '1 hour',
+  hook: 'preHandler' as const,
+  keyGenerator: perUserKey,
+};
+const EVALUATE_RATE_LIMIT = {
+  max: env.NODE_ENV === 'test' ? 1000 : 30,
+  timeWindow: '10 minutes',
+  hook: 'preHandler' as const,
+  keyGenerator: perUserKey,
+};
 
 export const codeQuizRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // All code quiz routes require authentication
   app.addHook('preHandler', app.authenticate);
 
   // POST /api/code-quizzes/generate
-  app.post('/generate', async (request, reply) => {
+  app.post('/generate', { config: { rateLimit: GENERATE_RATE_LIMIT } }, async (request, reply) => {
     const parseResult = generateCodeQuizSchema.safeParse(request.body);
     if (!parseResult.success) {
       return reply.status(400).send({
@@ -103,6 +121,7 @@ export const codeQuizRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
   // POST /api/code-quizzes/attempts/:attemptId/answers (Submit & Auto-evaluate)
   app.post<{ Params: { attemptId: string } }>(
     '/attempts/:attemptId/answers',
+    { config: { rateLimit: EVALUATE_RATE_LIMIT } },
     async (request, reply) => {
       const parseResult = submitCodeAnswerSchema.safeParse(request.body);
       if (!parseResult.success) {
