@@ -9,6 +9,7 @@ import {
   attemptAnswers,
 } from '../db/schema/index';
 import { aiService } from './ai/ai.service';
+import { isPastTimeLimit } from './attempt.service';
 import { env } from '../config/env';
 import {
   GenerateAdaptiveQuizInput,
@@ -208,16 +209,9 @@ Stratify questions evenly across 4 difficulty tiers:
       };
     }
 
-    // Fetch all available questions in this quiz's item pool
-    const allQuestions = database
-      .select()
-      .from(questions)
-      .where(eq(questions.quizId, attempt.quizId))
-      .all();
+    const bestQuestion = this.selectNextQuestion(attempt.quizId, currentTheta, answeredIds, database);
 
-    const unansweredQuestions = allQuestions.filter((q) => !answeredIds.has(q.id));
-
-    if (unansweredQuestions.length === 0) {
+    if (!bestQuestion) {
       return {
         question: null,
         step: answeredIds.size,
@@ -227,21 +221,6 @@ Stratify questions evenly across 4 difficulty tiers:
         currentDifficultyTier: 'medium',
         isComplete: true,
       };
-    }
-
-    // Item Selection: Select the question whose difficulty b maximizes Fisher Information
-    // (i.e., minimizes |b - currentTheta|)
-    let bestQuestion = unansweredQuestions[0]!;
-    let bestInfo = -1;
-
-    for (const q of unansweredQuestions) {
-      const b = q.difficultyParam ?? 0.0;
-      const a = q.discriminationParam ?? 1.0;
-      const info = calculateFisherInformation(currentTheta, b, a);
-      if (info > bestInfo) {
-        bestInfo = info;
-        bestQuestion = q;
-      }
     }
 
     // Fetch choices for the selected question
@@ -272,6 +251,40 @@ Stratify questions evenly across 4 difficulty tiers:
   }
 
   /**
+   * Picks the unanswered question whose difficulty maximizes Fisher information at
+   * the current ability estimate. Deterministic for a given attempt state, so the
+   * answer endpoint can confirm the learner answered the question that was served.
+   */
+  private selectNextQuestion(
+    quizId: string,
+    currentTheta: number,
+    answeredIds: Set<string>,
+    database = db
+  ) {
+    const unansweredQuestions = database
+      .select()
+      .from(questions)
+      .where(eq(questions.quizId, quizId))
+      .all()
+      .filter((q) => !answeredIds.has(q.id));
+
+    let bestQuestion: (typeof unansweredQuestions)[number] | null = null;
+    let bestInfo = -1;
+
+    for (const q of unansweredQuestions) {
+      const b = q.difficultyParam ?? 0.0;
+      const a = q.discriminationParam ?? 1.0;
+      const info = calculateFisherInformation(currentTheta, b, a);
+      if (info > bestInfo) {
+        bestInfo = info;
+        bestQuestion = q;
+      }
+    }
+
+    return bestQuestion;
+  }
+
+  /**
    * Records an answer in an adaptive attempt, updates latent ability theta using IRT,
    * updates the trajectory history, and checks stopping criteria.
    */
@@ -299,14 +312,71 @@ Stratify questions evenly across 4 difficulty tiers:
       throw new CatError('Quiz attempt not found.', 404, 'ATTEMPT_NOT_FOUND');
     }
 
+    if (!attempt.isAdaptive) {
+      throw new CatError('This attempt is not an adaptive test.', 400, 'NOT_ADAPTIVE_ATTEMPT');
+    }
+
+    if (attempt.status !== 'in_progress') {
+      throw new CatError(
+        'Cannot answer questions on a completed or abandoned attempt.',
+        400,
+        'ATTEMPT_ALREADY_COMPLETED'
+      );
+    }
+
+    if (isPastTimeLimit(attempt)) {
+      throw new CatError(
+        'The time limit for this attempt has expired.',
+        400,
+        'ATTEMPT_TIME_EXPIRED'
+      );
+    }
+
+    const answeredIds = new Set(
+      database
+        .select({ questionId: attemptAnswers.questionId })
+        .from(attemptAnswers)
+        .where(eq(attemptAnswers.attemptId, attemptId))
+        .all()
+        .map((a) => a.questionId)
+    );
+
+    if (answeredIds.size >= attempt.totalQuestions) {
+      throw new CatError(
+        'All questions in this adaptive test have been answered.',
+        400,
+        'ATTEMPT_ALREADY_COMPLETED'
+      );
+    }
+
     const question = database
       .select()
       .from(questions)
-      .where(eq(questions.id, questionId))
+      .where(and(eq(questions.id, questionId), eq(questions.quizId, attempt.quizId)))
       .get();
 
     if (!question) {
-      throw new CatError('Question not found.', 404, 'QUESTION_NOT_FOUND');
+      throw new CatError('Question does not belong to this attempt.', 400, 'INVALID_QUESTION');
+    }
+
+    if (answeredIds.has(questionId)) {
+      throw new CatError('This question has already been answered.', 409, 'QUESTION_ALREADY_ANSWERED');
+    }
+
+    // Only the question the engine would serve next may be answered. This stops a
+    // client from picking easy items or skipping ahead in the item pool.
+    const expected = this.selectNextQuestion(
+      attempt.quizId,
+      attempt.currentTheta ?? 0.0,
+      answeredIds,
+      database
+    );
+    if (!expected || expected.id !== questionId) {
+      throw new CatError(
+        'This question was not served as the next adaptive question.',
+        409,
+        'QUESTION_NOT_SERVED'
+      );
     }
 
     const isCorrect = question.correctChoiceId === selectedChoiceId;
@@ -319,34 +389,15 @@ Stratify questions evenly across 4 difficulty tiers:
     // Update ability theta and standard error via IRT calibration
     const { newTheta, newSE } = updateAbilityEstimate(currentTheta, currentSE, isCorrect, b, a);
 
-    // Save answer
-    const existingAnswer = database
-      .select()
-      .from(attemptAnswers)
-      .where(and(eq(attemptAnswers.attemptId, attemptId), eq(attemptAnswers.questionId, questionId)))
-      .get();
-
-    if (existingAnswer) {
-      database
-        .update(attemptAnswers)
-        .set({
-          selectedChoiceId,
-          isCorrect,
-          answeredAt: new Date().toISOString(),
-        })
-        .where(eq(attemptAnswers.id, existingAnswer.id))
-        .run();
-    } else {
-      database
-        .insert(attemptAnswers)
-        .values({
-          attemptId,
-          questionId,
-          selectedChoiceId,
-          isCorrect,
-        })
-        .run();
-    }
+    database
+      .insert(attemptAnswers)
+      .values({
+        attemptId,
+        questionId,
+        selectedChoiceId,
+        isCorrect,
+      })
+      .run();
 
     // Read full answered count
     const answers = database

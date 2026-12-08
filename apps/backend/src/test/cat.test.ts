@@ -228,4 +228,141 @@ describe('Milestone 16: Computerized Adaptive Testing (CAT) Engine', () => {
       expect(p1.isCorrect).toBe(true);
     });
   });
+
+  describe('Adaptive answer integrity', () => {
+    async function startAdaptiveAttempt(maxTestLength = 4) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/quizzes/generate-adaptive',
+        headers: { cookie: userCookie },
+        payload: { topic: 'Networking Basics', itemPoolSize: 8, maxTestLength },
+      });
+      expect(res.statusCode).toBe(201);
+      const data = JSON.parse(res.payload).data as { quizId: string; attemptId: string };
+      return data;
+    }
+
+    async function nextQuestionId(attemptId: string): Promise<string> {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/attempts/${attemptId}/adaptive-next`,
+        headers: { cookie: userCookie },
+      });
+      return JSON.parse(res.payload).data.question.question_id;
+    }
+
+    function answer(attemptId: string, payload: Record<string, unknown>) {
+      return app.inject({
+        method: 'POST',
+        url: `/api/attempts/${attemptId}/adaptive-answer`,
+        headers: { cookie: userCookie },
+        payload,
+      });
+    }
+
+    it('rejects malformed answer payloads', async () => {
+      const { attemptId } = await startAdaptiveAttempt();
+      const questionId = await nextQuestionId(attemptId);
+
+      const badChoice = await answer(attemptId, { questionId, selectedChoiceId: 'Z' });
+      expect(badChoice.statusCode).toBe(400);
+      expect(JSON.parse(badChoice.payload).error.code).toBe('VALIDATION_ERROR');
+
+      const badId = await answer(attemptId, { questionId: 'not-a-uuid', selectedChoiceId: 'A' });
+      expect(badId.statusCode).toBe(400);
+      expect(JSON.parse(badId.payload).error.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('rejects questions from another quiz', async () => {
+      const first = await startAdaptiveAttempt();
+      const second = await startAdaptiveAttempt();
+      const foreignQuestionId = await nextQuestionId(second.attemptId);
+
+      const res = await answer(first.attemptId, {
+        questionId: foreignQuestionId,
+        selectedChoiceId: 'A',
+      });
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(res.payload).error.code).toBe('INVALID_QUESTION');
+    });
+
+    it('only accepts the question the engine served, and only once', async () => {
+      const { quizId, attemptId } = await startAdaptiveAttempt();
+      const servedId = await nextQuestionId(attemptId);
+      const otherId = db
+        .select({ id: questions.id })
+        .from(questions)
+        .where(eq(questions.quizId, quizId))
+        .all()
+        .find((q) => q.id !== servedId)!.id;
+
+      const skipAhead = await answer(attemptId, { questionId: otherId, selectedChoiceId: 'A' });
+      expect(skipAhead.statusCode).toBe(409);
+      expect(JSON.parse(skipAhead.payload).error.code).toBe('QUESTION_NOT_SERVED');
+
+      const first = await answer(attemptId, { questionId: servedId, selectedChoiceId: 'A' });
+      expect(first.statusCode).toBe(200);
+
+      const replay = await answer(attemptId, { questionId: servedId, selectedChoiceId: 'B' });
+      expect(replay.statusCode).toBe(409);
+      expect(JSON.parse(replay.payload).error.code).toBe('QUESTION_ALREADY_ANSWERED');
+
+      const att = db.select().from(quizAttempts).where(eq(quizAttempts.id, attemptId)).get();
+      expect((att?.abilityHistory as unknown[]).length).toBe(1);
+    });
+
+    it('rejects answers after the adaptive test is complete', async () => {
+      const { attemptId } = await startAdaptiveAttempt(4);
+      for (let i = 0; i < 4; i++) {
+        const qid = await nextQuestionId(attemptId);
+        const res = await answer(attemptId, { questionId: qid, selectedChoiceId: 'A' });
+        expect(res.statusCode).toBe(200);
+      }
+
+      const att = db.select().from(quizAttempts).where(eq(quizAttempts.id, attemptId)).get();
+      expect(att?.status).toBe('completed');
+      const answeredIds = new Set(
+        (att?.abilityHistory as { questionId: string }[]).map((p) => p.questionId)
+      );
+      const unanswered = db
+        .select({ id: questions.id })
+        .from(questions)
+        .where(eq(questions.quizId, att!.quizId))
+        .all()
+        .find((q) => !answeredIds.has(q.id))!;
+
+      const late = await answer(attemptId, { questionId: unanswered.id, selectedChoiceId: 'A' });
+      expect(late.statusCode).toBe(400);
+      expect(JSON.parse(late.payload).error.code).toBe('ATTEMPT_ALREADY_COMPLETED');
+    });
+
+    it('rejects answers once the time limit has passed', async () => {
+      const { attemptId } = await startAdaptiveAttempt();
+      const qid = await nextQuestionId(attemptId);
+      db.update(quizAttempts)
+        .set({
+          timeLimitMinutes: 1,
+          startedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+        })
+        .where(eq(quizAttempts.id, attemptId))
+        .run();
+
+      const res = await answer(attemptId, { questionId: qid, selectedChoiceId: 'A' });
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(res.payload).error.code).toBe('ATTEMPT_TIME_EXPIRED');
+    });
+
+    it('rejects adaptive answers on a non-adaptive attempt', async () => {
+      const { attemptId } = await startAdaptiveAttempt();
+      const qid = await nextQuestionId(attemptId);
+      db.update(quizAttempts)
+        .set({ isAdaptive: false })
+        .where(eq(quizAttempts.id, attemptId))
+        .run();
+
+      const res = await answer(attemptId, { questionId: qid, selectedChoiceId: 'A' });
+      expect(res.statusCode).toBe(400);
+      expect(JSON.parse(res.payload).error.code).toBe('NOT_ADAPTIVE_ATTEMPT');
+    });
+  });
 });

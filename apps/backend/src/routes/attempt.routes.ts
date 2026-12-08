@@ -1,5 +1,5 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { saveAnswerSchema, ChoiceId } from '@quiz-forge/shared';
+import { saveAnswerSchema, adaptiveAnswerSchema } from '@quiz-forge/shared';
 import { attemptService, AttemptError } from '../services/attempt.service';
 import { catService, CatError } from '../services/cat.service';
 
@@ -184,16 +184,25 @@ export const attemptRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
   });
 
   // POST /api/attempts/:attemptId/adaptive-answer
-  app.post<{
-    Params: { attemptId: string };
-    Body: { questionId: string; selectedChoiceId: ChoiceId };
-  }>('/:attemptId/adaptive-answer', async (request, reply) => {
+  app.post<{ Params: { attemptId: string } }>('/:attemptId/adaptive-answer', async (request, reply) => {
+    const parseResult = adaptiveAnswerSchema.safeParse(request.body);
+    if (!parseResult.success) {
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid answer payload.',
+          details: parseResult.error.format(),
+        },
+      });
+    }
+
     try {
       const data = await catService.recordAdaptiveAnswer(
         request.user!.id,
         request.params.attemptId,
-        request.body.questionId,
-        request.body.selectedChoiceId
+        parseResult.data.questionId,
+        parseResult.data.selectedChoiceId
       );
       return reply.status(200).send({
         success: true,
