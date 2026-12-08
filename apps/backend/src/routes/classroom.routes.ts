@@ -65,10 +65,13 @@ export const classroomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
   // GET /api/classrooms
   app.get('/', async (request, reply) => {
     try {
-      const isTeacher = request.user!.role === 'teacher' || request.user!.role === 'admin';
-      const classrooms = isTeacher
-        ? await classroomService.getClassroomsForTeacher(request.user!.id)
-        : await classroomService.getClassroomsForStudent(request.user!.id);
+      const role = request.user!.role;
+      const classrooms =
+        role === 'admin'
+          ? await classroomService.getAllClassrooms()
+          : role === 'teacher'
+            ? await classroomService.getClassroomsForTeacher(request.user!.id)
+            : await classroomService.getClassroomsForStudent(request.user!.id);
 
       return reply.status(200).send({
         success: true,

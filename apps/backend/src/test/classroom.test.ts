@@ -770,6 +770,61 @@ describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
     expect(aliceView.statusCode).toBe(200);
   });
 
+  it('lets an admin view any classroom but not change it', async () => {
+    const admin = await registerTestUser(app, {
+      email: `admin.${runId}@university.edu`,
+      password: 'Password123!',
+      displayName: 'Site Admin',
+      role: 'admin',
+    });
+    const outsider = await registerTestUser(app, {
+      email: `outsider.prof.${runId}@university.edu`,
+      password: 'Password123!',
+      displayName: 'Outsider Professor',
+      role: 'teacher',
+    });
+    const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, cookie: string, payload?: object) =>
+      app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+
+    // Viewing: the admin sees what the teacher sees.
+    const list = await call('GET', '/api/classrooms', admin.cookie);
+    expect(list.statusCode).toBe(200);
+    expect(JSON.parse(list.payload).data.some((c: any) => c.id === classroomId)).toBe(true);
+
+    const details = await call('GET', `/api/classrooms/${classroomId}`, admin.cookie);
+    expect(details.statusCode).toBe(200);
+    const emails = JSON.parse(details.payload).data.members.map((m: any) => m.studentEmail);
+    expect(emails).toContain(studentEmail);
+
+    for (const url of [
+      `/api/classrooms/${classroomId}/gradebook`,
+      `/api/classrooms/${classroomId}/gradebook/export`,
+      `/api/classrooms/assignments/${assignmentId}`,
+      `/api/classrooms/assignments/${assignmentId}/submissions`,
+      `/api/analytics/classroom/${classroomId}/heatmap`,
+    ]) {
+      expect({ url, status: (await call('GET', url, admin.cookie)).statusCode }).toEqual({ url, status: 200 });
+      // Another teacher still cannot see any of it.
+      expect({ url, status: (await call('GET', url, outsider.cookie)).statusCode }).toEqual({ url, status: 403 });
+    }
+
+    // Changing: only the classroom's own teacher.
+    const writes: Array<[string, 'POST' | 'PUT' | 'DELETE', string, object?]> = [
+      ['create assignment', 'POST', '/api/classrooms/assignments', { classroomId, quizId, title: 'Admin homework' }],
+      ['update assignment', 'PUT', `/api/classrooms/assignments/${assignmentId}`, { title: 'Renamed by admin' }],
+      ['delete assignment', 'DELETE', `/api/classrooms/assignments/${assignmentId}`],
+      ['new join code', 'POST', `/api/classrooms/${classroomId}/rotate-code`],
+      ['delete classroom', 'DELETE', `/api/classrooms/${classroomId}`],
+    ];
+    for (const [name, method, url, payload] of writes) {
+      const res = await call(method, url, admin.cookie, payload);
+      expect({ name, status: res.statusCode }).toEqual({ name, status: 403 });
+    }
+    const stillThere = await call('GET', `/api/classrooms/${classroomId}`, teacherCookie);
+    expect(stillThere.statusCode).toBe(200);
+    expect(JSON.parse(stillThere.payload).data.assignments.some((a: any) => a.id === assignmentId)).toBe(true);
+  });
+
   it('allows teacher to delete an assignment via DELETE /api/classrooms/assignments/:id', async () => {
     const res = await app.inject({
       method: 'DELETE',

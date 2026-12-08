@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isAdminUser } from '../utils/roles';
 import { eq, and, sql, desc, inArray } from 'drizzle-orm';
 import { db } from '../db/index';
 import {
@@ -146,6 +147,40 @@ export class ClassroomService {
         id: c.id,
         teacherId: c.teacherId,
         teacherName: teacher.displayName,
+        name: c.name,
+        description: c.description,
+        code: c.code,
+        memberCount: members?.count || 0,
+        assignmentCount: assignments?.count || 0,
+        createdAt: c.createdAt,
+      };
+    });
+  }
+
+  /** Every classroom, for admins. */
+  async getAllClassrooms(database = db): Promise<ClassroomDto[]> {
+    const classList = database
+      .select({ classroom: classrooms, teacherName: users.displayName })
+      .from(classrooms)
+      .innerJoin(users, eq(classrooms.teacherId, users.id))
+      .orderBy(desc(classrooms.createdAt))
+      .all();
+
+    return classList.map(({ classroom: c, teacherName }) => {
+      const members = database
+        .select({ count: sql<number>`count(*)` })
+        .from(classroomMembers)
+        .where(eq(classroomMembers.classroomId, c.id))
+        .get();
+      const assignments = database
+        .select({ count: sql<number>`count(*)` })
+        .from(quizAssignments)
+        .where(eq(quizAssignments.classroomId, c.id))
+        .get();
+      return {
+        id: c.id,
+        teacherId: c.teacherId,
+        teacherName,
         name: c.name,
         description: c.description,
         code: c.code,
@@ -312,7 +347,10 @@ export class ClassroomService {
       )
       .get();
 
-    if (!isTeacher && !isEnrolled) {
+    // Admins can view any classroom with the same detail as its teacher.
+    const canSeeEverything = isTeacher || isAdminUser(userId, database);
+
+    if (!canSeeEverything && !isEnrolled) {
       throw new ClassroomError('Unauthorized access to classroom.', 403, 'FORBIDDEN');
     }
 
@@ -357,7 +395,7 @@ export class ClassroomService {
       // limit or time limit and with the full answer review, so only the
       // teacher gets it.
       let shareCode: string | null = null;
-      if (isTeacher && a.quizType === 'mcq') {
+      if (canSeeEverything && a.quizType === 'mcq') {
         const q = database
           .select({ shareCode: quizzes.shareCode })
           .from(quizzes)
@@ -384,7 +422,7 @@ export class ClassroomService {
         createdAt: classroom.createdAt,
       },
       // Classmates see each other's names, but email addresses stay with the teacher.
-      members: isTeacher ? members : members.map(({ studentEmail: _email, ...rest }) => rest),
+      members: canSeeEverything ? members : members.map(({ studentEmail: _email, ...rest }) => rest),
       assignments: enrichedAssignments,
     };
   }
@@ -600,7 +638,7 @@ export class ClassroomService {
       )
       .get();
 
-    if (!isTeacher && !isEnrolled) {
+    if (!isTeacher && !isEnrolled && !isAdminUser(userId, database)) {
       throw new ClassroomError('Unauthorized access to this assignment.', 403, 'FORBIDDEN');
     }
 
@@ -673,7 +711,7 @@ export class ClassroomService {
       throw new ClassroomError('Assignment not found.', 404, 'ASSIGNMENT_NOT_FOUND');
     }
 
-    if (assignment.teacherId !== teacherId) {
+    if (assignment.teacherId !== teacherId && !isAdminUser(teacherId, database)) {
       throw new ClassroomError('Only the instructor can view submission analytics.', 403, 'FORBIDDEN');
     }
 
@@ -1087,11 +1125,8 @@ export class ClassroomService {
       throw new ClassroomError('Classroom not found.', 404, 'CLASSROOM_NOT_FOUND');
     }
 
-    if (classroom.teacherId !== teacherId) {
-      const teacherUser = database.select().from(users).where(eq(users.id, teacherId)).get();
-      if (teacherUser?.role !== 'admin') {
-        throw new ClassroomError('Only the classroom instructor can view the gradebook.', 403, 'FORBIDDEN');
-      }
+    if (classroom.teacherId !== teacherId && !isAdminUser(teacherId, database)) {
+      throw new ClassroomError('Only the classroom instructor can view the gradebook.', 403, 'FORBIDDEN');
     }
 
     const teacher = database

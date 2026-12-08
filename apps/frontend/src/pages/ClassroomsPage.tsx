@@ -379,6 +379,9 @@ export function ClassroomsPage() {
     }
   };
 
+  // Admins can open any classroom, but only its own teacher can change it.
+  const canManage = Boolean(classDetails && user && classDetails.classroom.teacherId === user.id);
+
   const handleRotateCode = async (classroomId: string) => {
     if (!window.confirm('Create a new join code? The current code will stop working. Students already in the class stay enrolled.')) return;
     try {
@@ -573,7 +576,7 @@ export function ClassroomsPage() {
                     <div>
                       <div className="flex items-center gap-3">
                         <h2 className="text-xl font-bold text-[#1E293B] dark:text-[#F8FAFC]">{classDetails.classroom.name}</h2>
-                        {isTeacher && (
+                        {canManage && (
                           <button
                             onClick={() => handleDeleteClassroom(classDetails.classroom.id)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
@@ -611,7 +614,7 @@ export function ClassroomsPage() {
                               <Copy className="w-4 h-4" />
                             )}
                           </button>
-                          {isTeacher && (
+                          {canManage && (
                             <button
                               onClick={() => handleRotateCode(classDetails.classroom.id)}
                               className="p-1 rounded text-slate-400 hover:text-[#1935CA] dark:hover:text-[#38BDF8] hover:bg-[#EEF2FF] dark:hover:bg-slate-700 transition"
@@ -640,7 +643,7 @@ export function ClassroomsPage() {
                         <span>Share Class</span>
                       </button>
 
-                      {isTeacher && (
+                      {canManage && (
                         <button
                           onClick={() => {
                             fetchMyQuizzes();
@@ -772,7 +775,7 @@ export function ClassroomsPage() {
                     {classDetails.assignments.length === 0 ? (
                       <div className="p-8 text-center text-[#696F79] dark:text-slate-400 text-sm bg-white dark:bg-[#151C2C] rounded-[20px] shadow-[0_10px_30px_rgba(25,53,202,0.05)] border border-slate-100 dark:border-slate-800 space-y-2">
                         <p>No quizzes have been assigned to this classroom yet.</p>
-                        {isTeacher && (
+                        {canManage && (
                           <button
                             onClick={() => {
                               fetchMyQuizzes();
@@ -815,7 +818,7 @@ export function ClassroomsPage() {
                               {isTeacher ? (
                                 <>
                                   {/* Edit Questions in Studio (MCQ only) */}
-                                  {a.quizType === 'mcq' && (
+                                  {canManage && a.quizType === 'mcq' && (
                                     <Link
                                       to={`/studio/${a.quizId}`}
                                       className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#1935CA] dark:text-[#38BDF8] hover:bg-[#EEF2FF] dark:hover:bg-slate-700 bg-[#F8F9FC] dark:bg-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-700 transition"
@@ -846,21 +849,23 @@ export function ClassroomsPage() {
                                   </button>
 
                                   {/* Edit Assignment Settings */}
-                                  <button
-                                    onClick={() => {
-                                      setEditingAssignment(a);
-                                      setEditAssignTitle(a.title);
-                                      setEditAssignDueDate(a.dueDate ? a.dueDate.split('T')[0] || '' : '');
-                                      setEditAssignMaxAttempts(a.maxAttempts);
-                                      setEditAssignTimeLimit(a.timeLimitMinutes ?? '');
-                                      setEditAssignShuffle(a.shuffleQuestions ?? true);
-                                    }}
-                                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#696F79] dark:text-slate-300 hover:text-[#1E293B] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 bg-[#F8F9FC] dark:bg-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-700 transition"
-                                    title="Edit Assignment Settings (Due date, attempts, title)"
-                                  >
-                                    <Settings className="w-3.5 h-3.5" />
-                                    <span>Settings</span>
-                                  </button>
+                                  {canManage && (
+                                    <button
+                                      onClick={() => {
+                                        setEditingAssignment(a);
+                                        setEditAssignTitle(a.title);
+                                        setEditAssignDueDate(a.dueDate ? a.dueDate.split('T')[0] || '' : '');
+                                        setEditAssignMaxAttempts(a.maxAttempts);
+                                        setEditAssignTimeLimit(a.timeLimitMinutes ?? '');
+                                        setEditAssignShuffle(a.shuffleQuestions ?? true);
+                                      }}
+                                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#696F79] dark:text-slate-300 hover:text-[#1E293B] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 bg-[#F8F9FC] dark:bg-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-700 transition"
+                                      title="Edit Assignment Settings (Due date, attempts, title)"
+                                    >
+                                      <Settings className="w-3.5 h-3.5" />
+                                      <span>Settings</span>
+                                    </button>
+                                  )}
 
                                   {/* Submissions Modal */}
                                   <button
@@ -885,33 +890,37 @@ export function ClassroomsPage() {
                                   </button>
 
                                   {/* Host Live Arena */}
-                                  <button
-                                    onClick={async () => {
-                                      try {
-                                        const res = await apiClient.post<{ pin: string }>('/api/arena/sessions', {
-                                          quizId: a.quizId,
-                                          timePerQuestionSeconds: 30,
-                                        });
-                                        navigate(`/arena/host/${res.pin}`);
-                                      } catch (err: any) {
-                                        alert(err.message || 'Failed to launch live arena.');
-                                      }
-                                    }}
-                                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 bg-[#F8F9FC] dark:bg-slate-800 rounded-xl border border-rose-200/80 dark:border-rose-900 transition"
-                                    title="Launch real-time Kahoot-style battle for this quiz"
-                                  >
-                                    <Swords className="w-3.5 h-3.5" />
-                                    <span>Live Arena</span>
-                                  </button>
+                                  {canManage && (
+                                    <button
+                                      onClick={async () => {
+                                        try {
+                                          const res = await apiClient.post<{ pin: string }>('/api/arena/sessions', {
+                                            quizId: a.quizId,
+                                            timePerQuestionSeconds: 30,
+                                          });
+                                          navigate(`/arena/host/${res.pin}`);
+                                        } catch (err: any) {
+                                          alert(err.message || 'Failed to launch live arena.');
+                                        }
+                                      }}
+                                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 bg-[#F8F9FC] dark:bg-slate-800 rounded-xl border border-rose-200/80 dark:border-rose-900 transition"
+                                      title="Launch real-time Kahoot-style battle for this quiz"
+                                    >
+                                      <Swords className="w-3.5 h-3.5" />
+                                      <span>Live Arena</span>
+                                    </button>
+                                  )}
 
                                   {/* Delete Assignment */}
-                                  <button
-                                    onClick={() => handleDeleteAssignment(a.id)}
-                                    className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition border border-transparent hover:border-rose-100"
-                                    title="Delete Assignment"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
+                                  {canManage && (
+                                    <button
+                                      onClick={() => handleDeleteAssignment(a.id)}
+                                      className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition border border-transparent hover:border-rose-100"
+                                      title="Delete Assignment"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  )}
                                 </>
                               ) : (
                                 <Link
@@ -1512,7 +1521,7 @@ export function ClassroomsPage() {
                               <span className="text-[#696F79] dark:text-slate-400 text-[11px] font-medium">
                                 Joined {new Date(m.joinedAt).toLocaleDateString()}
                               </span>
-                              {isTeacher && (
+                              {canManage && (
                                 <button
                                   onClick={() => handleRemoveMember(classDetails.classroom.id, m.studentId, m.studentName)}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"

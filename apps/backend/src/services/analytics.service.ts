@@ -10,6 +10,7 @@ import {
   quizAssignments,
 } from '../db/schema/index';
 import { quizService } from './quiz.service';
+import { isAdminUser } from '../utils/roles';
 import {
   StudentHeatmapResponseDto,
   TopicMasteryDto,
@@ -295,7 +296,7 @@ export class AnalyticsService {
       throw new AnalyticsError('Classroom not found.', 404, 'CLASSROOM_NOT_FOUND');
     }
 
-    if (classroom.teacherId !== teacherId) {
+    if (classroom.teacherId !== teacherId && !isAdminUser(teacherId, database)) {
       throw new AnalyticsError(
         'Forbidden: You are not the teacher of this classroom.',
         403,
