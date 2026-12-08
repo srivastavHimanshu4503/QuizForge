@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { buildApp } from '../app';
 import { AUTH_COOKIE_NAME } from '../plugins/auth.plugin';
+import { env } from '../config/env';
 
 describe('Authentication & Authorization Endpoints', () => {
   let app: FastifyInstance;
@@ -106,6 +107,21 @@ describe('Authentication & Authorization Endpoints', () => {
       expect(body.error.code).toBe('VALIDATION_ERROR');
     }
   );
+
+  it('advertises demo accounts only outside production', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/auth/config' });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.payload).data).toEqual({ demoAccountsEnabled: true });
+
+    const originalEnv = env.NODE_ENV;
+    (env as { NODE_ENV: string }).NODE_ENV = 'production';
+    try {
+      const prod = await app.inject({ method: 'GET', url: '/api/auth/config' });
+      expect(JSON.parse(prod.payload).data).toEqual({ demoAccountsEnabled: false });
+    } finally {
+      (env as { NODE_ENV: string }).NODE_ENV = originalEnv;
+    }
+  });
 
   it('generates arithmetic CAPTCHA challenge via GET /api/auth/captcha', async () => {
     const res = await app.inject({

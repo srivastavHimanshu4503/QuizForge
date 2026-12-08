@@ -1,10 +1,11 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { loginSchema, registerSchema } from '@quiz-forge/shared';
+import { loginSchema, registerSchema, AuthConfig } from '@quiz-forge/shared';
 import { authService, AuthError } from '../services/auth.service';
 import { AUTH_COOKIE_NAME, COOKIE_OPTIONS } from '../plugins/auth.plugin';
 import { generateCaptcha, verifyCaptcha } from '../utils/captcha';
 import { revokeToken } from '../utils/token';
 import { env } from '../config/env';
+import { shouldSeedDemoUsers } from '../db/seed';
 
 // Per-IP limit for password login attempts, stricter than the global API
 // limit. Relaxed in tests, which log in many times from one address.
@@ -14,6 +15,15 @@ const LOGIN_RATE_LIMIT = {
 };
 
 export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+  // GET /api/auth/config (public): lets the login page show demo shortcuts
+  // only when the demo accounts actually exist on this server.
+  app.get('/config', async (_request, reply) => {
+    const config: AuthConfig = {
+      demoAccountsEnabled: shouldSeedDemoUsers(env.NODE_ENV),
+    };
+    return reply.status(200).send({ success: true, data: config });
+  });
+
   // GET /api/auth/captcha
   app.get('/captcha', async (_request, reply) => {
     const captcha = generateCaptcha();

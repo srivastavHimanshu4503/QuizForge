@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, FormEvent } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
-import { CaptchaChallenge } from '@quiz-forge/shared';
+import { CaptchaChallenge, AuthConfig } from '@quiz-forge/shared';
 import { ThemeToggle } from '../components/common/ThemeToggle';
 import { PasskeyButton } from '../components/auth/PasskeyButton';
 import {
@@ -27,6 +27,8 @@ export function LoginPage() {
   const [isLoadingCaptcha, setIsLoadingCaptcha] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [demoAccountsEnabled, setDemoAccountsEnabled] = useState(false);
+  const [showResetHelp, setShowResetHelp] = useState(false);
 
   const { login, error, clearError } = useAuth();
   const navigate = useNavigate();
@@ -50,6 +52,15 @@ export function LoginPage() {
   useEffect(() => {
     fetchCaptcha();
   }, [fetchCaptcha]);
+
+  // Demo shortcuts are shown only when this server actually has the demo
+  // accounts (never in production), so they never fill dead credentials.
+  useEffect(() => {
+    apiClient
+      .get<AuthConfig>('/api/auth/config')
+      .then((config) => setDemoAccountsEnabled(config.demoAccountsEnabled))
+      .catch(() => setDemoAccountsEnabled(false));
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -178,11 +189,14 @@ export function LoginPage() {
               Login to your Account
             </h1>
             <p className="mt-2 text-xs sm:text-sm text-[#696F79] dark:text-slate-400 font-medium">
-              Welcome back! Select a demo role or enter your credentials.
+              {demoAccountsEnabled
+                ? 'Welcome back! Select a demo role or enter your credentials.'
+                : 'Welcome back! Sign in with your passkey or email and password.'}
             </p>
           </div>
 
-          {/* Quick Demo Credentials */}
+          {/* Quick Demo Credentials (development and test servers only) */}
+          {demoAccountsEnabled && (
           <div className="mb-6 p-4 rounded-xl bg-[#F8F9FC] dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs">
             <div className="font-bold text-[#1E293B] dark:text-slate-200 mb-2.5 flex items-center justify-between">
               <span>Quick-Fill Demo Roles</span>
@@ -215,6 +229,7 @@ export function LoginPage() {
               </button>
             </div>
           </div>
+          )}
 
           {/* Passkey Sign-In (Biometric / FIDO2) */}
           <div className="mb-6">
@@ -357,17 +372,29 @@ export function LoginPage() {
                 />
                 <span>Remember my password</span>
               </label>
-              <a
-                href="#forgot"
-                onClick={(e) => {
-                  e.preventDefault();
-                  alert('Use the quick-fill buttons above to log in with demo accounts.');
-                }}
+              <button
+                type="button"
+                onClick={() => setShowResetHelp((open) => !open)}
+                aria-expanded={showResetHelp}
+                aria-controls="password-reset-help"
                 className="text-xs font-bold text-[#1935CA] dark:text-[#38BDF8] hover:underline"
               >
                 Forgot Password?
-              </a>
+              </button>
             </div>
+
+            {/* Honest guidance: there is no self-service reset flow yet. */}
+            {showResetHelp && (
+              <p
+                id="password-reset-help"
+                role="status"
+                className="text-xs font-medium text-[#475569] dark:text-slate-300 bg-[#F8F9FC] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3.5 py-3"
+              >
+                Password reset by email isn't available yet. If you added a passkey, use{' '}
+                <strong>Sign in with Passkey</strong> above. Otherwise, ask your instructor or
+                administrator to help you regain access.
+              </p>
+            )}
 
             {/* Login Button */}
             <button

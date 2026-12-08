@@ -48,6 +48,12 @@ test.describe('Authentication', () => {
     expect(contentWidth).toBeLessThanOrEqual(screenWidth);
   });
 
+  test('forgot password explains the recovery options instead of a dead end', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Forgot Password?' }).click();
+    await expect(page.getByText(/Password reset by email isn't available yet/)).toBeVisible();
+  });
+
   test('logout ends the session and clears private browser data', async ({ page }) => {
     await loginAsDemo(page, 'student');
 

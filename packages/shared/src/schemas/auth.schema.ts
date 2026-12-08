@@ -40,6 +40,12 @@ export const captchaChallengeSchema = z.object({
   question: z.string(),
 });
 
+/** Public, non-sensitive auth settings the login page needs before sign-in. */
+export interface AuthConfig {
+  /** True only when the server has seeded the demo teacher/student accounts. */
+  demoAccountsEnabled: boolean;
+}
+
 export const userProfileSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
