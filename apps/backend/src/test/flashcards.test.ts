@@ -8,6 +8,7 @@ import { choices } from '../db/schema/choices';
 import { quizAttempts } from '../db/schema/attempts';
 import { attemptAnswers } from '../db/schema/answers';
 import { flashcardsService } from '../services/flashcards.service';
+import { eq } from 'drizzle-orm';
 
 describe('Milestone 12: Adaptive Spaced Repetition & Flashcards Engine', () => {
   let app: FastifyInstance;
@@ -315,6 +316,59 @@ describe('Milestone 12: Adaptive Spaced Repetition & Flashcards Engine', () => {
       expect(studyRes.statusCode).toBe(200);
       const studyBody = JSON.parse(studyRes.payload);
       expect(studyBody.length).toBe(2);
+    });
+
+    it("refuses to reveal another user's quiz answers until the caller has completed it", async () => {
+      // Published and shared still is not enough: the answer key would be exposed
+      // before the learner takes the quiz.
+      await db
+        .update(quizzes)
+        .set({ status: 'published', shareCode: `FC${Date.now()}` })
+        .where(eq(quizzes.id, testQuizId));
+
+      const generate = () =>
+        app.inject({
+          method: 'POST',
+          url: '/api/flashcards/generate-from-quiz',
+          headers: { cookie: user2Cookie },
+          payload: { quizId: testQuizId },
+        });
+
+      const blocked = await generate();
+      expect(blocked.statusCode).toBe(404);
+      expect(blocked.payload).not.toContain('Rejects immediately');
+
+      const linkedDeck = await app.inject({
+        method: 'POST',
+        url: '/api/flashcards/decks',
+        headers: { cookie: user2Cookie },
+        payload: { title: 'Sneaky deck', quizId: testQuizId },
+      });
+      expect(linkedDeck.statusCode).toBe(404);
+
+      const meRes = await app.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { cookie: user2Cookie },
+      });
+      const user2Id = JSON.parse(meRes.payload).data.user.id as string;
+      await db.insert(quizAttempts).values({
+        id: crypto.randomUUID(),
+        quizId: testQuizId,
+        userId: user2Id,
+        attemptNumber: 1,
+        status: 'completed',
+        shuffledOrder: [testQuestionId],
+        totalQuestions: 2,
+        correctCount: 1,
+        incorrectCount: 1,
+        accuracyPercentage: 50,
+        completedAt: new Date().toISOString(),
+      });
+
+      const allowed = await generate();
+      expect(allowed.statusCode).toBe(201);
+      expect(JSON.parse(allowed.payload).importedCount).toBe(2);
     });
   });
 

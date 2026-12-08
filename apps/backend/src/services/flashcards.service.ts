@@ -23,7 +23,37 @@ import type {
   GenerateFromQuizInput,
 } from '@quiz-forge/shared';
 
+export class FlashcardAccessError extends Error {
+  constructor(message = 'Quiz not found') {
+    super(message);
+    this.name = 'FlashcardAccessError';
+  }
+}
+
 export class FlashcardsService {
+  /**
+   * A learner may turn a quiz into flashcards (which reveal every answer) only if
+   * they own it or have already completed an attempt on it. Shared quizzes are not
+   * enough: that would hand out the answer key before the learner takes the quiz.
+   */
+  private getStudyableQuiz(userId: string, quizId: string) {
+    const quiz = db.select().from(quizzes).where(eq(quizzes.id, quizId)).get();
+    if (!quiz) return null;
+    if (quiz.userId === userId) return quiz;
+
+    const completed = db
+      .select({ id: quizAttempts.id })
+      .from(quizAttempts)
+      .where(
+        and(
+          eq(quizAttempts.quizId, quizId),
+          eq(quizAttempts.userId, userId),
+          eq(quizAttempts.status, 'completed')
+        )
+      )
+      .get();
+    return completed ? quiz : null;
+  }
   /**
    * SuperMemo SM-2 Spaced Repetition calculation algorithm
    * rating: 1 (Again), 2 (Hard), 3 (Good), 4 (Easy)
@@ -314,6 +344,10 @@ export class FlashcardsService {
   }
 
   async createDeck(userId: string, data: CreateFlashcardDeckInput): Promise<FlashcardDeckDto> {
+    if (data.quizId && !this.getStudyableQuiz(userId, data.quizId)) {
+      throw new FlashcardAccessError();
+    }
+
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
@@ -644,8 +678,8 @@ export class FlashcardsService {
     userId: string,
     data: GenerateFromQuizInput
   ): Promise<{ importedCount: number; deckId: string; title: string }> {
-    const quiz = db.select().from(quizzes).where(eq(quizzes.id, data.quizId)).get();
-    if (!quiz) throw new Error('Quiz not found');
+    const quiz = this.getStudyableQuiz(userId, data.quizId);
+    if (!quiz) throw new FlashcardAccessError();
 
     const deckTitle = data.deckTitle || `${quiz.topic} - Flashcards`;
 
