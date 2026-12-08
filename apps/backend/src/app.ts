@@ -141,49 +141,63 @@ export async function buildApp(): Promise<FastifyInstance> {
     });
   });
 
-  // Health Check Endpoint (silent log level to prevent terminal clutter)
-  app.get('/api/health', { logLevel: 'silent' }, async () => {
-    let dbStatus = 'healthy';
-    let dbError: string | null = null;
-    let dbLatencyMs = 0;
-
+  // Health checks. The public endpoint only says whether the API and database
+  // respond, with 503 when they do not, so load balancers and the Docker
+  // healthcheck can act on it. Diagnostics (memory, uptime, environment and
+  // database errors) are for admins only.
+  const checkDatabase = () => {
     const start = performance.now();
     try {
       const result = sqlite.prepare('SELECT 1 as test').get() as { test: number };
-      dbLatencyMs = Math.round((performance.now() - start) * 100) / 100;
-      if (result.test !== 1) {
-        dbStatus = 'degraded';
-      }
+      const latencyMs = Math.round((performance.now() - start) * 100) / 100;
+      return { status: result.test === 1 ? 'healthy' : 'degraded', latencyMs, error: null as string | null };
     } catch (err) {
-      dbStatus = 'unhealthy';
-      dbError = err instanceof Error ? err.message : 'Database check failed';
+      return {
+        status: 'unhealthy',
+        latencyMs: 0,
+        error: err instanceof Error ? err.message : 'Database check failed',
+      };
     }
+  };
 
-    const mem = process.memoryUsage();
-
-    return {
-      success: true,
-      data: {
-        status: dbStatus === 'healthy' ? 'ok' : 'error',
-        version: '1.0.0',
-        timestamp: new Date().toISOString(),
-        uptime: process.uptime(),
-        environment: env.NODE_ENV,
-        memory: {
-          heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 100) / 100,
-          heapTotalMb: Math.round((mem.heapTotal / 1024 / 1024) * 100) / 100,
-          rssMb: Math.round((mem.rss / 1024 / 1024) * 100) / 100,
-        },
-        database: {
-          status: dbStatus,
-          driver: 'better-sqlite3',
-          wal: true,
-          latencyMs: dbLatencyMs,
-          ...(dbError ? { error: dbError } : {}),
-        },
-      },
-    };
+  app.get('/api/health', { logLevel: 'silent' }, async (_request, reply) => {
+    const ok = checkDatabase().status === 'healthy';
+    return reply.status(ok ? 200 : 503).send({
+      success: ok,
+      data: { status: ok ? 'ok' : 'error', timestamp: new Date().toISOString() },
+    });
   });
+
+  app.get(
+    '/api/health/details',
+    { logLevel: 'silent', preHandler: [app.authenticate, app.requireRole(['admin'])] },
+    async () => {
+      const database = checkDatabase();
+      const mem = process.memoryUsage();
+      return {
+        success: true,
+        data: {
+          status: database.status === 'healthy' ? 'ok' : 'error',
+          version: '1.0.0',
+          timestamp: new Date().toISOString(),
+          uptime: process.uptime(),
+          environment: env.NODE_ENV,
+          memory: {
+            heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 100) / 100,
+            heapTotalMb: Math.round((mem.heapTotal / 1024 / 1024) * 100) / 100,
+            rssMb: Math.round((mem.rss / 1024 / 1024) * 100) / 100,
+          },
+          database: {
+            status: database.status,
+            driver: 'better-sqlite3',
+            wal: true,
+            latencyMs: database.latencyMs,
+            ...(database.error ? { error: database.error } : {}),
+          },
+        },
+      };
+    }
+  );
 
   return app;
 }
