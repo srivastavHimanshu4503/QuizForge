@@ -1,7 +1,7 @@
 # QuizForge - Full-Stack AI Quiz and Learning Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-297%2F297%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-299%2F299%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -47,7 +47,7 @@ flowchart TD
         STUDY_R["/api/study-rooms (whiteboard, WebSocket)"]
         CERT_R["/api/certificates (PDF certificates & verification)"]
         LMS_R["/api (SCORM export, psychometrics, LTI registry)"]
-        HEALTH_R["/api/health (DB status, latency, memory)"]
+        HEALTH_R["/api/health (status; details for admins)"]
     end
 
     subgraph IngestionShield ["Input Checks"]
@@ -167,7 +167,8 @@ flowchart TD
 - `GET /api/analytics/...` - Student and classroom heatmaps; `POST /api/analytics/remedial-quiz` generates practice on weak topics.
 
 ### Health (`/api/health`)
-- `GET /api/health` - Database status and latency, memory use, uptime and environment.
+- `GET /api/health` - Public. Returns `ok` with 200, or `error` with 503 when the database does not respond. Used by the Docker healthcheck.
+- `GET /api/health/details` - Admin only. Database status and latency, memory use, uptime and environment.
 
 ---
 
@@ -218,7 +219,7 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 297 backend tests across 30 test files
+# Run all 299 backend tests across 30 test files
 pnpm test
 
 # TypeScript typecheck across the monorepo
