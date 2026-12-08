@@ -427,10 +427,13 @@ export function QuizPlayerPage() {
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Proctored status pill */}
-          <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-[#696F79] dark:text-slate-300">
+          {/* Focus tracking status pill */}
+          <div
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-[#696F79] dark:text-slate-300"
+            title="Each time you leave this window it is counted and saved with your attempt."
+          >
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Integrity Guard</span>
+            <span>Focus tracked</span>
           </div>
 
           {/* Countdown Timer */}

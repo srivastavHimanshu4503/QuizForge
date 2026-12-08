@@ -162,11 +162,11 @@ export function LoginPage() {
             </div>
             <div className="flex items-center gap-2 text-white/90">
               <CheckCircle2 className="w-4 h-4 text-[#38BDF8]" />
-              <span>Adversarial Code Review</span>
+              <span>Code Review Quizzes</span>
             </div>
             <div className="flex items-center gap-2 text-white/90">
               <CheckCircle2 className="w-4 h-4 text-[#38BDF8]" />
-              <span>Anti-Cheat Real-time Guard</span>
+              <span>Quiz Focus Tracking</span>
             </div>
             <div className="flex items-center gap-2 text-white/90">
               <CheckCircle2 className="w-4 h-4 text-[#38BDF8]" />
@@ -177,7 +177,7 @@ export function LoginPage() {
 
         {/* Bottom Metadata */}
         <div className="text-xs text-white/60 relative z-10">
-          © 2026 QuizForge Technologies. Enterprise Assessment Platform.
+          © 2026 QuizForge Technologies.
         </div>
       </div>
 

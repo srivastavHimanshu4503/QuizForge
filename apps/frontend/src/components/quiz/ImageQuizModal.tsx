@@ -313,7 +313,7 @@ export function ImageQuizModal({ isOpen, onClose, onQuizCreated }: ImageQuizModa
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-[#1E293B] dark:text-[#F8FAFC] truncate">{file.name}</p>
                         <p className="text-xs text-[#696F79] dark:text-slate-400">
-                          {(file.size / (1024 * 1024)).toFixed(2)} MB • Verified Image
+                          {(file.size / (1024 * 1024)).toFixed(2)} MB • Image
                         </p>
                       </div>
                     </div>

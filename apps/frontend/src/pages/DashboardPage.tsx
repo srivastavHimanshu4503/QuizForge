@@ -88,9 +88,9 @@ export function DashboardPage() {
       .catch(() => {
         // Fallback default list
         setProviders([
-          { id: 'groq', name: 'groq', displayName: 'Groq', defaultModel: 'openai/gpt-oss-120b', isAvailable: true, description: 'Ultra-low latency' },
-          { id: 'gemini', name: 'gemini', displayName: 'Google Gemini', defaultModel: 'gemini-2.5-flash', isAvailable: true, description: 'Multimodal vision & reasoning' },
-          { id: 'nvidia', name: 'nvidia', displayName: 'NVIDIA NIM', defaultModel: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', isAvailable: true, description: 'High-throughput enterprise' },
+          { id: 'groq', name: 'groq', displayName: 'Groq', defaultModel: 'openai/gpt-oss-120b', isAvailable: true, description: 'Hosted by Groq' },
+          { id: 'gemini', name: 'gemini', displayName: 'Google Gemini', defaultModel: 'gemini-2.5-flash', isAvailable: true, description: 'Also reads images' },
+          { id: 'nvidia', name: 'nvidia', displayName: 'NVIDIA NIM', defaultModel: 'meta/llama-3.3-70b-instruct', isAvailable: true, description: 'Hosted on NVIDIA NIM' },
         ]);
       });
   }, []);
@@ -365,7 +365,7 @@ export function DashboardPage() {
                   Interactive Multi-Peer Whiteboard & Synchronized Quizzes
                 </h4>
                 <p className="text-xs text-[#696F79] dark:text-slate-400">
-                  Sketch diagrams, solve problems together, and speak with peers in real-time.
+                  Sketch diagrams, solve problems together, and chat with peers in real time.
                 </p>
               </div>
             </div>

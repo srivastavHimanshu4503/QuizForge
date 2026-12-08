@@ -224,7 +224,7 @@ export function ScormExportModal({
             </div>
             <div className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-300">
               <FileText className="w-3.5 h-3.5" />
-              <span>imsmanifest.xml verified</span>
+              <span>Includes imsmanifest.xml</span>
             </div>
           </div>
         </div>

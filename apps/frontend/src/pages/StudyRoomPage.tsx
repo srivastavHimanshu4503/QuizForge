@@ -463,7 +463,8 @@ export const StudyRoomPage: React.FC = () => {
           <button
             type="button"
             onClick={handleToggleMute}
-            title={isMuted ? 'Unmute Microphone' : 'Mute Microphone'}
+            title="Shows others whether you are muted. There is no voice chat yet."
+            aria-label={isMuted ? 'Show as not muted' : 'Show as muted'}
             className={`p-2 rounded-xl border text-xs font-semibold transition shadow-xs ${
               isMuted
                 ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-600'
@@ -670,7 +671,7 @@ export const StudyRoomPage: React.FC = () => {
                             <MicOff className="w-3.5 h-3.5 text-rose-500" />
                           </span>
                         ) : (
-                          <span title="Speaking">
+                          <span title="Not muted">
                             <Mic className="w-3.5 h-3.5 text-emerald-500" />
                           </span>
                         )}
