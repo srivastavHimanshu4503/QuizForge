@@ -29,7 +29,9 @@ test('teacher replaces the join code and removes a student from the roster', asy
   expect(join.status()).toBe(200);
 
   await teacher.goto('/classrooms');
-  await teacher.getByRole('heading', { name: className }).click();
+  // The page may auto-select the newest classroom, which also shows its name as the
+  // detail heading (h2), so click the card in the list (h3).
+  await teacher.getByRole('heading', { level: 3, name: className }).click();
   await expect(teacher.getByText(oldCode, { exact: true }).first()).toBeVisible();
 
   // New join code: confirm the dialog, then the old code disappears.
