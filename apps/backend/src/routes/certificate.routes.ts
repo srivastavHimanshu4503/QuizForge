@@ -1,10 +1,18 @@
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { pdfReportService, CertificateError } from '../services/pdf-report.service';
+import { env } from '../config/env';
+
+// Public and unauthenticated, so keep guessing slow.
+const VERIFY_RATE_LIMIT = {
+  max: env.NODE_ENV === 'test' ? 1000 : 20,
+  timeWindow: '1 minute',
+};
 
 export const certificateRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Public verification endpoint
   app.get<{ Params: { code: string } }>(
     '/verify/:code',
+    { config: { rateLimit: VERIFY_RATE_LIMIT } },
     async (request, reply) => {
       try {
         const { code } = request.params;

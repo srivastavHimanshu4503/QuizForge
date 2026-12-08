@@ -195,7 +195,7 @@ describe('Milestone 10: PDF Certificate & Student Performance Report Cards', () 
     expect(body.data.certificate).toBeDefined();
     expect(body.data.certificate.recipientName).toBe('Grace Hopper');
     expect(body.data.certificate.percentage).toBe(100);
-    expect(body.data.certificate.verificationCode).toMatch(/^QF-\d{4}-[A-Z0-9]+$/);
+    expect(body.data.certificate.verificationCode).toMatch(/^QF-\d{4}-[A-F0-9]{20}$/);
 
     verificationCode = body.data.certificate.verificationCode;
   });
@@ -257,5 +257,25 @@ describe('Milestone 10: PDF Certificate & Student Performance Report Cards', () 
     const body = JSON.parse(res.payload);
     expect(body.success).toBe(false);
     expect(body.error.code).toBe('FORBIDDEN');
+  });
+
+  it('refuses a report card for an in-progress attempt, since it lists the answers', async () => {
+    const restartRes = await app.inject({
+      method: 'POST',
+      url: `/api/quizzes/${quizId}/restart`,
+      headers: { cookie: studentCookie },
+    });
+    expect(restartRes.statusCode).toBe(201);
+    const inProgressAttemptId = JSON.parse(restartRes.payload).data.attemptId;
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/certificates/${inProgressAttemptId}/report-card`,
+      headers: { cookie: studentCookie },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.headers['content-type']).not.toBe('application/pdf');
+    expect(JSON.parse(res.payload).error.code).toBe('ATTEMPT_NOT_COMPLETED');
   });
 });

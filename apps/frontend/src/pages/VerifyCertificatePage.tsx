@@ -105,7 +105,7 @@ export function VerifyCertificatePage() {
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="e.g. QF-2026-A1B2C3D4"
+              placeholder="e.g. QF-2026-3F9A1C07B2E45D8A6C10"
               className="w-full bg-transparent px-2 py-2.5 text-sm font-semibold outline-none text-[#1E293B] dark:text-white placeholder:text-slate-400"
             />
             <button

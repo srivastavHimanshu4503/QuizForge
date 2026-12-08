@@ -129,7 +129,8 @@ export class PdfReportService {
     }
 
     const year = new Date().getFullYear();
-    const rand = crypto.randomBytes(4).toString('hex').toUpperCase();
+    // 10 random bytes (80 bits) so verification codes cannot be enumerated.
+    const rand = crypto.randomBytes(10).toString('hex').toUpperCase();
     const verificationCode = `QF-${year}-${rand}`;
     const newId = crypto.randomUUID();
 
@@ -505,6 +506,15 @@ export class PdfReportService {
 
     if (!isAuthorized) {
       throw new CertificateError('Unauthorized to access this performance report.', 403, 'FORBIDDEN');
+    }
+
+    // The report lists every correct answer, so an in-progress attempt must not get one.
+    if (attempt.status !== 'completed') {
+      throw new CertificateError(
+        'Performance reports are only available for completed attempts.',
+        400,
+        'ATTEMPT_NOT_COMPLETED'
+      );
     }
 
     const quiz = database.select().from(quizzes).where(eq(quizzes.id, attempt.quizId)).get();
