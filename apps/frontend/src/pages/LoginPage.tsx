@@ -28,6 +28,7 @@ export function LoginPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [demoAccountsEnabled, setDemoAccountsEnabled] = useState(false);
+  const [passwordResetEnabled, setPasswordResetEnabled] = useState(false);
   const [showResetHelp, setShowResetHelp] = useState(false);
 
   const { login, error, clearError } = useAuth();
@@ -58,8 +59,14 @@ export function LoginPage() {
   useEffect(() => {
     apiClient
       .get<AuthConfig>('/api/auth/config')
-      .then((config) => setDemoAccountsEnabled(config.demoAccountsEnabled))
-      .catch(() => setDemoAccountsEnabled(false));
+      .then((config) => {
+        setDemoAccountsEnabled(config.demoAccountsEnabled);
+        setPasswordResetEnabled(config.passwordResetEnabled);
+      })
+      .catch(() => {
+        setDemoAccountsEnabled(false);
+        setPasswordResetEnabled(false);
+      });
   }, []);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -372,25 +379,34 @@ export function LoginPage() {
                 />
                 <span>Remember my password</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setShowResetHelp((open) => !open)}
-                aria-expanded={showResetHelp}
-                aria-controls="password-reset-help"
-                className="text-xs font-bold text-[#1935CA] dark:text-[#38BDF8] hover:underline"
-              >
-                Forgot Password?
-              </button>
+              {passwordResetEnabled ? (
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-bold text-[#1935CA] dark:text-[#38BDF8] hover:underline"
+                >
+                  Forgot Password?
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowResetHelp((open) => !open)}
+                  aria-expanded={showResetHelp}
+                  aria-controls="password-reset-help"
+                  className="text-xs font-bold text-[#1935CA] dark:text-[#38BDF8] hover:underline"
+                >
+                  Forgot Password?
+                </button>
+              )}
             </div>
 
-            {/* Honest guidance: there is no self-service reset flow yet. */}
-            {showResetHelp && (
+            {/* Shown only when this server cannot send reset emails. */}
+            {!passwordResetEnabled && showResetHelp && (
               <p
                 id="password-reset-help"
                 role="status"
                 className="text-xs font-medium text-[#475569] dark:text-slate-300 bg-[#F8F9FC] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 rounded-xl px-3.5 py-3"
               >
-                Password reset by email isn't available yet. If you added a passkey, use{' '}
+                Password reset by email isn't configured on this server. If you added a passkey, use{' '}
                 <strong>Sign in with Passkey</strong> above. Otherwise, ask your instructor or
                 administrator to help you regain access.
               </p>

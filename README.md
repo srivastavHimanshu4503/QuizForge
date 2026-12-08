@@ -1,7 +1,7 @@
 # QuizForge — Enterprise Full-Stack AI Assessment Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-263%2F263%20Passing%20(29%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-273%2F273%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -101,7 +101,9 @@ flowchart TD
 - `POST /api/auth/register` — Register a new account (`student` or `teacher`).
 - `POST /api/auth/login` — Authenticate with email/password and receive `HttpOnly` cookie.
 - `POST /api/auth/logout` — Revoke active session.
-- `GET /api/auth/config` — Public login-page settings (whether demo accounts exist on this server).
+- `GET /api/auth/config` — Public login-page settings (whether demo accounts exist and password reset is available).
+- `POST /api/auth/forgot-password` — Email a single-use, 30-minute reset link via Brevo (same response whether or not the account exists).
+- `POST /api/auth/reset-password` — Set a new password from a reset link; signs out all existing sessions.
 - `GET /api/auth/me` — Retrieve active user session profile and role.
 - `POST /api/auth/passkey/register-options` — Generate WebAuthn passkey registration options.
 - `POST /api/auth/passkey/register-verify` — Verify attestation and register passkey credential.
@@ -172,7 +174,10 @@ pnpm install
 
 # 3. Configure environment
 cp .env.example .env
-# Edit .env with your GEMINI_API_KEY, GROQ_API_KEY, or NVIDIA_API_KEY
+# Edit .env with your GEMINI_API_KEY, GROQ_API_KEY, or NVIDIA_API_KEY.
+# For password reset emails, also set BREVO_API_KEY and EMAIL_FROM_ADDRESS
+# (a Brevo-verified sender). Without them, development prints reset links
+# to the server log.
 
 # 4. Run database migrations and seed demo accounts
 pnpm db:migrate
@@ -186,7 +191,7 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 263 automated tests across 29 test suites
+# Run all 273 automated tests across 30 test suites
 pnpm test
 
 # Run strict monorepo TypeScript typecheck

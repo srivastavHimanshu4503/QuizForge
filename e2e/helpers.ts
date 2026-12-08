@@ -30,6 +30,15 @@ export async function loginAsDemo(page: Page, role: 'teacher' | 'student'): Prom
   await expect(page).toHaveURL(/\/$/);
 }
 
+/** Signs in through the login form with explicit credentials. */
+export async function loginWithPassword(page: Page, email: string, password: string): Promise<void> {
+  await expect(page).toHaveURL(/\/login$/);
+  await page.getByPlaceholder('Enter email address').fill(email);
+  await page.getByPlaceholder('Password', { exact: true }).fill(password);
+  await solveLoginCaptcha(page);
+  await page.getByRole('button', { name: 'Login', exact: true }).click();
+}
+
 export function uniqueEmail(prefix: string): string {
   return `${prefix}.${Date.now()}.${Math.floor(Math.random() * 1e6)}@e2e.test`;
 }

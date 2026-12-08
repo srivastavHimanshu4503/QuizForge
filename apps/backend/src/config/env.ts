@@ -40,6 +40,21 @@ const envSchema = z.object({
   GITHUB_TOKEN: z.string().optional(),
   WEBAUTHN_RP_ID: z.string().default('localhost'),
   WEBAUTHN_ORIGIN: z.string().default('http://localhost:5173'),
+  // Transactional email (password reset) via Brevo. Empty strings, as
+  // produced by docker-compose `${VAR:-}`, count as "not configured".
+  BREVO_API_KEY: z.string().optional().transform((v) => v?.trim() || undefined),
+  EMAIL_FROM_ADDRESS: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || undefined)
+    .pipe(z.string().email('EMAIL_FROM_ADDRESS must be a valid email address').optional()),
+  EMAIL_FROM_NAME: z.string().default('QuizForge'),
+  // Public URL of the web app, used to build links in emails. Defaults to CORS_ORIGIN.
+  APP_BASE_URL: z
+    .string()
+    .optional()
+    .transform((v) => v?.trim() || undefined)
+    .pipe(z.string().url('APP_BASE_URL must be an absolute URL').optional()),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -66,6 +81,12 @@ export function getProductionConfigErrors(
     errors.push('JWT_SECRET must be explicitly set in production.');
   } else if (KNOWN_PUBLIC_JWT_SECRETS.has(config.JWT_SECRET)) {
     errors.push('JWT_SECRET must not use a publicly known QuizForge default.');
+  }
+
+  if (config.BREVO_API_KEY && !config.EMAIL_FROM_ADDRESS) {
+    errors.push(
+      'EMAIL_FROM_ADDRESS must be set to a Brevo-verified sender when BREVO_API_KEY is configured.'
+    );
   }
 
   return errors;

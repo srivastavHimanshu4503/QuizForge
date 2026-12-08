@@ -20,6 +20,9 @@ export async function signToken(payload: TokenPayload): Promise<string> {
     email: payload.email,
     displayName: payload.displayName,
     role: payload.role,
+    // Millisecond issue time (standard `iat` has 1-second resolution), so a
+    // password reset can invalidate every session issued before it.
+    iatMs: Date.now(),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(payload.sub)
@@ -40,6 +43,7 @@ export async function signToken(payload: TokenPayload): Promise<string> {
 export async function verifyToken(token: string, database = db): Promise<TokenPayload | null> {
   let sub: string;
   let jti: string;
+  let issuedAtMs: number;
   try {
     const { payload } = await jwtVerify(token, SECRET);
     if (!payload.sub || !payload.jti) {
@@ -47,6 +51,8 @@ export async function verifyToken(token: string, database = db): Promise<TokenPa
     }
     sub = payload.sub;
     jti = payload.jti;
+    issuedAtMs =
+      typeof payload.iatMs === 'number' ? payload.iatMs : (payload.iat ?? 0) * 1000;
   } catch {
     return null;
   }
@@ -66,11 +72,17 @@ export async function verifyToken(token: string, database = db): Promise<TokenPa
       email: users.email,
       displayName: users.displayName,
       role: users.role,
+      sessionsValidAfter: users.sessionsValidAfter,
     })
     .from(users)
     .where(eq(users.id, sub))
     .get();
   if (!user) {
+    return null;
+  }
+
+  // Sessions issued before a password reset are no longer valid.
+  if (user.sessionsValidAfter && issuedAtMs < user.sessionsValidAfter) {
     return null;
   }
 

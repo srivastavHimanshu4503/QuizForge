@@ -111,13 +111,13 @@ describe('Authentication & Authorization Endpoints', () => {
   it('advertises demo accounts only outside production', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/auth/config' });
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.payload).data).toEqual({ demoAccountsEnabled: true });
+    expect(JSON.parse(res.payload).data).toMatchObject({ demoAccountsEnabled: true });
 
     const originalEnv = env.NODE_ENV;
     (env as { NODE_ENV: string }).NODE_ENV = 'production';
     try {
       const prod = await app.inject({ method: 'GET', url: '/api/auth/config' });
-      expect(JSON.parse(prod.payload).data).toEqual({ demoAccountsEnabled: false });
+      expect(JSON.parse(prod.payload).data).toMatchObject({ demoAccountsEnabled: false });
     } finally {
       (env as { NODE_ENV: string }).NODE_ENV = originalEnv;
     }

@@ -1,5 +1,5 @@
 import { test, expect } from 'playwright/test';
-import { loginAsDemo, logout, uniqueEmail } from './helpers';
+import { loginAsDemo, loginWithPassword, logout, uniqueEmail } from './helpers';
 
 test.describe('Authentication', () => {
   test('redirects anonymous visitors to the login page', async ({ page }) => {
@@ -48,10 +48,46 @@ test.describe('Authentication', () => {
     expect(contentWidth).toBeLessThanOrEqual(screenWidth);
   });
 
-  test('forgot password explains the recovery options instead of a dead end', async ({ page }) => {
+  test('a learner resets a forgotten password from the emailed link', async ({ page }) => {
+    const email = uniqueEmail('reset');
+    const registration = await page.request.post('/api/auth/register', {
+      data: { email, password: 'OriginalPass123!', displayName: 'Forgetful Learner' },
+    });
+    expect(registration.status()).toBe(201);
+    await page.context().clearCookies();
+
     await page.goto('/login');
-    await page.getByRole('button', { name: 'Forgot Password?' }).click();
-    await expect(page.getByText(/Password reset by email isn't available yet/)).toBeVisible();
+    await page.getByRole('link', { name: 'Forgot Password?' }).click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+    // The router keeps the login page visible while this lazy page loads;
+    // wait for it so the email goes into the right form.
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+    await page.getByLabel('Email address', { exact: true }).fill(email);
+    await page.getByRole('button', { name: 'Send reset link' }).click();
+    await expect(page.getByText(/If an account exists for that email/)).toBeVisible();
+
+    // In the test environment emails are captured instead of sent via Brevo.
+    const emailRes = await page.request.get(
+      `/api/__test__/latest-email?to=${encodeURIComponent(email)}`
+    );
+    expect(emailRes.status()).toBe(200);
+    const { text } = (await emailRes.json()).data;
+    const resetLink = text.match(/https?:\/\/\S+\/reset-password\?token=\S+/)?.[0];
+    expect(resetLink).toBeTruthy();
+
+    await page.goto(resetLink!);
+    await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+    // The one-time token is removed from the address bar after loading.
+    await expect(page).toHaveURL(/\/reset-password$/);
+    await page.getByLabel('New password', { exact: true }).fill('BrandNewPass456!');
+    await page.getByLabel('Confirm new password').fill('BrandNewPass456!');
+    await page.getByRole('button', { name: 'Reset password' }).click();
+    await expect(page.getByText(/Your password has been reset/)).toBeVisible();
+
+    await page.getByRole('link', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Login to your Account' })).toBeVisible();
+    await loginWithPassword(page, email, 'BrandNewPass456!');
+    await expect(page).toHaveURL(/\/$/);
   });
 
   test('logout ends the session and clears private browser data', async ({ page }) => {

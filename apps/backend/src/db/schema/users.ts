@@ -1,4 +1,4 @@
-import { sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable(
   'users',
@@ -18,6 +18,9 @@ export const users = sqliteTable(
     updatedAt: text('updated_at')
       .notNull()
       .$defaultFn(() => new Date().toISOString()),
+    // Session tokens issued before this time (epoch milliseconds) are rejected.
+    // Set when the password is reset, signing the user out everywhere.
+    sessionsValidAfter: integer('sessions_valid_after'),
   },
   (table) => [
     uniqueIndex('users_email_idx').on(table.email),

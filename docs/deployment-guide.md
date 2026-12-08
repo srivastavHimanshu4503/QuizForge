@@ -83,6 +83,10 @@ Production startup intentionally skips demo-account seeding. Production deployme
 | `NVIDIA_API_KEY`| *(None)* | NVIDIA NIM fallback provider | Optional |
 | `NVIDIA_MODEL` | `meta/llama-3.3-70b-instruct` | NVIDIA NIM model name | No |
 | `GITHUB_TOKEN` | *(None)* | Increases GitHub API rate limit from 60 to 5000/hr | Highly Recommended |
+| `BREVO_API_KEY` | *(None)* | Brevo API key for password reset emails. Without it, production disables password reset. | For password reset |
+| `EMAIL_FROM_ADDRESS` | *(None)* | Sender address; must be verified in Brevo. Required when `BREVO_API_KEY` is set. | With Brevo |
+| `EMAIL_FROM_NAME` | `QuizForge` | Sender display name | No |
+| `APP_BASE_URL` | `CORS_ORIGIN` | Public web app URL used to build links in emails | Recommended |
 
 ---
 

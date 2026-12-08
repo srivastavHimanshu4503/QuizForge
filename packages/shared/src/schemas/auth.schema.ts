@@ -44,7 +44,27 @@ export const captchaChallengeSchema = z.object({
 export interface AuthConfig {
   /** True only when the server has seeded the demo teacher/student accounts. */
   demoAccountsEnabled: boolean;
+  /** True when the server can send password reset emails. */
+  passwordResetEnabled: boolean;
 }
+
+/** Same rules as registration, so a reset can never set a weaker password. */
+const newPasswordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .max(100, 'Password cannot exceed 100 characters');
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Invalid email address').max(255),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(20, 'Invalid reset link').max(200, 'Invalid reset link'),
+  password: newPasswordSchema,
+});
+
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
 export const userProfileSchema = z.object({
   id: z.string().uuid(),
