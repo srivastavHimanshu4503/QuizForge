@@ -1,0 +1,55 @@
+# Dependabot version updates. Security updates are turned on separately in the
+# repository settings and are not delayed by the cooldown below.
+version: 2
+updates:
+  # pnpm workspace (root, apps/* and packages/*), read from pnpm-lock.yaml.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    # Wait a week after a release before proposing it, so broken or
+    # compromised releases are more likely to be caught first.
+    cooldown:
+      default-days: 7
+    groups:
+      # One pull request for all minor and patch updates; each major update
+      # gets its own, since those can need code changes.
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - '*'
+
+  - package-ecosystem: docker
+    directories:
+      - /apps/backend
+      - /apps/frontend
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore(docker)
+    cooldown:
+      default-days: 7
+    ignore:
+      # The images stay on Node 22 LTS until a deliberate upgrade.
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
