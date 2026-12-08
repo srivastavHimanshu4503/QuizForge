@@ -27,7 +27,7 @@ COPY apps/frontend/ ./apps/frontend/
 RUN pnpm --filter @quiz-forge/shared build && pnpm --filter @quiz-forge/frontend build
 
 # Stage 2: Nginx runtime stage
-FROM nginx:1.27-alpine AS runner
+FROM nginx:1.31-alpine AS runner
 
 # Remove default nginx site config
 RUN rm -rf /etc/nginx/conf.d/default.conf
