@@ -76,7 +76,7 @@ export function AppLayout({ children, activeNav }: AppLayoutProps) {
   return (
     <div className="min-h-screen bg-[#F8F9FC] dark:bg-[#0B0F19] text-[#1E293B] dark:text-[#F8FAFC] flex flex-col lg:flex-row antialiased transition-colors duration-200">
       {/* ===================== DESKTOP SIDEBAR ===================== */}
-      <aside className="hidden lg:flex w-[240px] shrink-0 bg-white dark:bg-[#151C2C] h-screen sticky top-0 flex-col justify-between p-5 border-r border-slate-100 dark:border-slate-800 z-30 shadow-[0_4px_24px_rgba(15,23,42,0.02)] transition-colors duration-200">
+      <aside className="hidden lg:flex w-[240px] shrink-0 bg-white dark:bg-[#151C2C] h-screen sticky top-0 flex-col justify-between gap-4 p-5 overflow-y-auto border-r border-slate-100 dark:border-slate-800 z-30 shadow-[0_4px_24px_rgba(15,23,42,0.02)] transition-colors duration-200">
         <div className="flex flex-col gap-6">
           {/* Brand Header */}
           <Link to="/" className="flex items-center gap-3 px-1 py-1 group">
@@ -286,7 +286,7 @@ export function AppLayout({ children, activeNav }: AppLayoutProps) {
       {/* Mobile Drawer */}
       {isMobileMenuOpen && (
         <div className="lg:hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex">
-          <div className="w-72 bg-white dark:bg-[#151C2C] h-full p-5 flex flex-col justify-between shadow-2xl animate-in slide-in-from-left duration-200 border-r border-slate-100 dark:border-slate-800">
+          <div className="w-72 bg-white dark:bg-[#151C2C] h-full p-5 flex flex-col justify-between gap-4 overflow-y-auto shadow-2xl animate-in slide-in-from-left duration-200 border-r border-slate-100 dark:border-slate-800">
             <div>
               <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-100 dark:border-slate-800">
                 <div className="flex items-center gap-2">
@@ -447,10 +447,10 @@ export function AppLayout({ children, activeNav }: AppLayoutProps) {
       <div className="flex-1 min-w-0 flex flex-col">
         <NetworkStatusBar />
         {/* Top Header Bar */}
-        <header className="h-20 px-6 sm:px-8 flex items-center justify-between sticky top-0 bg-[#F8F9FC]/90 dark:bg-[#0B0F19]/90 backdrop-blur-md z-20 transition-all">
-          {/* Borderless Soft-Shadow Search */}
-          <form onSubmit={handleSearchSubmit} className="relative">
-            <div className="flex items-center bg-white dark:bg-[#151C2C] border border-transparent dark:border-slate-800 rounded-xl shadow-[0_4px_16px_rgba(15,23,42,0.05)] px-4 py-2.5 w-64 sm:w-80 md:w-96 transition-all focus-within:shadow-[0_6px_20px_rgba(25,53,202,0.12)]">
+        <header className="h-20 px-4 sm:px-8 flex items-center justify-between gap-3 sticky top-0 bg-[#F8F9FC]/90 dark:bg-[#0B0F19]/90 backdrop-blur-md z-20 transition-all">
+          {/* Borderless Soft-Shadow Search (shrinks on narrow screens) */}
+          <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0 max-w-sm">
+            <div className="flex items-center bg-white dark:bg-[#151C2C] border border-transparent dark:border-slate-800 rounded-xl shadow-[0_4px_16px_rgba(15,23,42,0.05)] px-4 py-2.5 w-full transition-all focus-within:shadow-[0_6px_20px_rgba(25,53,202,0.12)]">
               <Search className="w-4 h-4 text-[#94A3B8] dark:text-slate-400 shrink-0 mr-2.5" />
               <input
                 type="text"
@@ -517,10 +517,10 @@ export function AppLayout({ children, activeNav }: AppLayoutProps) {
             </div>
 
             {/* Subtle Divider */}
-            <div className="hidden sm:block h-6 w-px bg-slate-200 dark:bg-slate-800 shrink-0" />
+            <div className="hidden lg:block h-6 w-px bg-slate-200 dark:bg-slate-800 shrink-0" />
 
-            {/* Animated Theme Slider Toggle */}
-            <div className="flex items-center shrink-0">
+            {/* Animated Theme Slider Toggle (the phone top bar has its own) */}
+            <div className="hidden lg:flex items-center shrink-0">
               <ThemeToggle />
             </div>
 
@@ -528,7 +528,7 @@ export function AppLayout({ children, activeNav }: AppLayoutProps) {
             <div className="hidden sm:block h-6 w-px bg-slate-200 dark:bg-slate-800 shrink-0" />
 
             {/* User Profile Badge */}
-            <div className="flex items-center gap-3 pl-1 shrink-0">
+            <div className="hidden sm:flex items-center gap-3 pl-1 shrink-0">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#1935CA] to-[#38BDF8] flex items-center justify-center text-white font-bold text-sm shadow-md shrink-0">
                 {userInitials}
               </div>
