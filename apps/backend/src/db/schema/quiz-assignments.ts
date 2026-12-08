@@ -26,6 +26,7 @@ export const quizAssignments = sqliteTable(
     shuffleQuestions: integer('shuffle_questions', { mode: 'boolean' })
       .notNull()
       .default(true),
+    // Unused: results always include the answer review. Kept to avoid a table rebuild.
     showFeedbackImmediately: integer('show_feedback_immediately', { mode: 'boolean' })
       .notNull()
       .default(true),

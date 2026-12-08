@@ -420,6 +420,50 @@ export const classroomRoutes: FastifyPluginAsync = async (app: FastifyInstance) 
     }
   );
 
+  // DELETE /api/classrooms/:id/members/:studentId (Teacher only: remove a student)
+  app.delete<{ Params: { id: string; studentId: string } }>(
+    '/:id/members/:studentId',
+    { preHandler: [app.requireRole(['teacher', 'admin'])] },
+    async (request, reply) => {
+      try {
+        const result = await classroomService.removeMember(
+          request.user!.id,
+          request.params.id,
+          request.params.studentId
+        );
+        return reply.status(200).send({ success: true, data: result });
+      } catch (err: unknown) {
+        if (err instanceof ClassroomError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    }
+  );
+
+  // POST /api/classrooms/:id/rotate-code (Teacher only: issue a new join code)
+  app.post<{ Params: { id: string } }>(
+    '/:id/rotate-code',
+    { preHandler: [app.requireRole(['teacher', 'admin'])] },
+    async (request, reply) => {
+      try {
+        const result = await classroomService.rotateJoinCode(request.user!.id, request.params.id);
+        return reply.status(200).send({ success: true, data: result });
+      } catch (err: unknown) {
+        if (err instanceof ClassroomError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    }
+  );
+
   // DELETE /api/classrooms/:id (Teacher only: delete classroom)
   app.delete<{ Params: { id: string } }>(
     '/:id',

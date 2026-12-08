@@ -215,7 +215,6 @@ describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
         dueDate: tomorrow,
         maxAttempts: 2,
         timeLimitMinutes: 30,
-        showFeedbackImmediately: true,
       },
     });
 
@@ -653,6 +652,122 @@ describe('RBAC & Classroom / Assignment Engine (Milestone 2)', () => {
       headers: { cookie: studentCookie },
     });
     expect(submitRes.statusCode).toBe(200);
+  });
+
+  it('accepts only multiple-choice quizzes as assignments and drops the unused feedback setting', async () => {
+    const codeRes = await app.inject({
+      method: 'POST',
+      url: '/api/classrooms/assignments',
+      headers: { cookie: teacherCookie },
+      payload: { classroomId, quizId: crypto.randomUUID(), quizType: 'code_review', title: 'Code review homework' },
+    });
+    expect(codeRes.statusCode).toBe(400);
+    expect(JSON.parse(codeRes.payload).error.code).toBe('QUIZ_TYPE_NOT_ASSIGNABLE');
+
+    // An older code review assignment cannot be started either.
+    const legacyId = crypto.randomUUID();
+    db.insert(quizAssignments)
+      .values({ id: legacyId, classroomId, teacherId, quizId: crypto.randomUUID(), quizType: 'code_review', title: 'Legacy code review' })
+      .run();
+    const startRes = await app.inject({
+      method: 'POST',
+      url: `/api/classrooms/assignments/${legacyId}/start`,
+      headers: { cookie: studentCookie },
+    });
+    expect(startRes.statusCode).toBe(400);
+    expect(JSON.parse(startRes.payload).error.code).toBe('QUIZ_TYPE_NOT_ASSIGNABLE');
+    db.delete(quizAssignments).where(eq(quizAssignments.id, legacyId)).run();
+
+    const mcqRes = await app.inject({
+      method: 'POST',
+      url: '/api/classrooms/assignments',
+      headers: { cookie: teacherCookie },
+      payload: { classroomId, quizId, title: 'Feedback flag check', showFeedbackImmediately: false },
+    });
+    expect(mcqRes.statusCode).toBe(201);
+    expect(JSON.parse(mcqRes.payload).data).not.toHaveProperty('showFeedbackImmediately');
+  });
+
+  it('lets the teacher remove a student, and nobody else', async () => {
+    const bob = await registerTestUser(app, {
+      email: `bob.${runId}@university.edu`,
+      password: 'Password123!',
+      displayName: 'Bob Student',
+    });
+    const otherTeacher = await registerTestUser(app, {
+      email: `other.prof.${runId}@university.edu`,
+      password: 'Password123!',
+      displayName: 'Other Professor',
+      role: 'teacher',
+    });
+    const joinRes = await app.inject({
+      method: 'POST',
+      url: '/api/classrooms/join',
+      headers: { cookie: bob.cookie },
+      payload: { code: classroomCode },
+    });
+    expect(joinRes.statusCode).toBe(200);
+
+    const remove = (cookie: string, studentId = bob.user.id) =>
+      app.inject({
+        method: 'DELETE',
+        url: `/api/classrooms/${classroomId}/members/${studentId}`,
+        headers: { cookie },
+      });
+
+    expect((await remove(studentCookie)).statusCode).toBe(403); // a classmate
+    expect((await remove(otherTeacher.cookie)).statusCode).toBe(403); // another teacher
+    expect((await remove(teacherCookie)).statusCode).toBe(200);
+    const again = await remove(teacherCookie);
+    expect(again.statusCode).toBe(404);
+    expect(JSON.parse(again.payload).error.code).toBe('MEMBER_NOT_FOUND');
+
+    const bobView = await app.inject({
+      method: 'GET',
+      url: `/api/classrooms/${classroomId}`,
+      headers: { cookie: bob.cookie },
+    });
+    expect(bobView.statusCode).toBe(403);
+  });
+
+  it('lets the teacher replace a leaked join code', async () => {
+    const rotate = (cookie: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/classrooms/${classroomId}/rotate-code`,
+        headers: { cookie },
+      });
+
+    expect((await rotate(studentCookie)).statusCode).toBe(403);
+    const res = await rotate(teacherCookie);
+    expect(res.statusCode).toBe(200);
+    const newCode = JSON.parse(res.payload).data.code as string;
+    expect(newCode).toMatch(/^[A-Z2-9]{6}$/);
+    expect(newCode).not.toBe(classroomCode);
+
+    const carol = await registerTestUser(app, {
+      email: `carol.${runId}@university.edu`,
+      password: 'Password123!',
+      displayName: 'Carol Student',
+    });
+    const join = (code: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/classrooms/join',
+        headers: { cookie: carol.cookie },
+        payload: { code },
+      });
+    expect((await join(classroomCode)).statusCode).toBe(404);
+    expect((await join(newCode)).statusCode).toBe(200);
+    classroomCode = newCode;
+
+    // Students already in the class stay enrolled.
+    const aliceView = await app.inject({
+      method: 'GET',
+      url: `/api/classrooms/${classroomId}`,
+      headers: { cookie: studentCookie },
+    });
+    expect(aliceView.statusCode).toBe(200);
   });
 
   it('allows teacher to delete an assignment via DELETE /api/classrooms/assignments/:id', async () => {

@@ -22,6 +22,7 @@ export const joinClassroomSchema = z.object({
     .max(12, 'Classroom join code cannot exceed 12 characters'),
 });
 
+// Only 'mcq' assignments can be created; 'code_review' remains so older rows still parse.
 export const assignmentQuizTypeEnum = z.enum(['mcq', 'code_review']);
 export type AssignmentQuizType = z.infer<typeof assignmentQuizTypeEnum>;
 
@@ -58,7 +59,6 @@ export const createAssignmentSchema = z.object({
     .optional()
     .nullable(),
   shuffleQuestions: z.boolean().default(true),
-  showFeedbackImmediately: z.boolean().default(true),
 });
 
 export const updateAssignmentSchema = z.object({
@@ -93,7 +93,6 @@ export const updateAssignmentSchema = z.object({
     .optional()
     .nullable(),
   shuffleQuestions: z.boolean().optional(),
-  showFeedbackImmediately: z.boolean().optional(),
 });
 
 export type CreateClassroomInput = z.infer<typeof createClassroomSchema>;
@@ -159,7 +158,6 @@ export interface AssignmentDto {
   maxAttempts: number;
   timeLimitMinutes?: number | null;
   shuffleQuestions: boolean;
-  showFeedbackImmediately: boolean;
   myAttemptsCount: number;
   myBestScore?: number | null;
   isCompleted: boolean;

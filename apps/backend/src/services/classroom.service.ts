@@ -42,6 +42,21 @@ export class ClassroomError extends Error {
 }
 
 export class ClassroomService {
+  /** A join code not used by any classroom (retries a few times on collision). */
+  private generateUniqueCode(database = db): string {
+    let code = this.generateRandomCode();
+    for (let attempts = 0; attempts < 5; attempts++) {
+      const existing = database
+        .select({ id: classrooms.id })
+        .from(classrooms)
+        .where(eq(classrooms.code, code))
+        .get();
+      if (!existing) break;
+      code = this.generateRandomCode();
+    }
+    return code;
+  }
+
   private generateRandomCode(length = 6): string {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Exclude ambiguous chars (I, 1, O, 0)
     let result = '';
@@ -66,18 +81,7 @@ export class ClassroomService {
       throw new ClassroomError('Teacher account not found.', 404, 'TEACHER_NOT_FOUND');
     }
 
-    let code = this.generateRandomCode();
-    let attempts = 0;
-    while (attempts < 5) {
-      const existing = database
-        .select()
-        .from(classrooms)
-        .where(eq(classrooms.code, code))
-        .get();
-      if (!existing) break;
-      code = this.generateRandomCode();
-      attempts++;
-    }
+    const code = this.generateUniqueCode(database);
 
     const [classroom] = database
       .insert(classrooms)
@@ -404,37 +408,29 @@ export class ClassroomService {
       throw new ClassroomError('Only the classroom instructor can assign quizzes.', 403, 'FORBIDDEN');
     }
 
-    let quizTopic = 'Quiz';
-    if (input.quizType === 'mcq') {
-      const quiz = database
-        .select()
-        .from(quizzes)
-        .where(eq(quizzes.id, input.quizId))
-        .get();
-      if (!quiz || !canReuseQuiz(quiz, teacherId)) {
-        throw new ClassroomError(
-          'Referenced MCQ quiz was not found or you do not have permission to assign it.',
-          404,
-          'QUIZ_NOT_FOUND'
-        );
-      }
-      quizTopic = quiz.topic;
-    } else {
-      const codeQuiz = database
-        .select()
-        .from(codeQuizzes)
-        .where(eq(codeQuizzes.id, input.quizId))
-        .get();
-      // Code review quizzes have no sharing mechanism; only the owner may assign them.
-      if (!codeQuiz || codeQuiz.userId !== teacherId) {
-        throw new ClassroomError(
-          'Referenced code review quiz was not found or you do not have permission to assign it.',
-          404,
-          'QUIZ_NOT_FOUND'
-        );
-      }
-      quizTopic = codeQuiz.repoName;
+    // Students cannot start code review assignments yet (there is no assignment
+    // flow for code attempts), so only multiple-choice quizzes can be assigned.
+    if (input.quizType !== 'mcq') {
+      throw new ClassroomError(
+        'Only multiple-choice quizzes can be assigned to a classroom for now.',
+        400,
+        'QUIZ_TYPE_NOT_ASSIGNABLE'
+      );
     }
+
+    const quiz = database
+      .select()
+      .from(quizzes)
+      .where(eq(quizzes.id, input.quizId))
+      .get();
+    if (!quiz || !canReuseQuiz(quiz, teacherId)) {
+      throw new ClassroomError(
+        'Referenced MCQ quiz was not found or you do not have permission to assign it.',
+        404,
+        'QUIZ_NOT_FOUND'
+      );
+    }
+    const quizTopic = quiz.topic;
 
     const [assignment] = database
       .insert(quizAssignments)
@@ -449,7 +445,6 @@ export class ClassroomService {
         maxAttempts: input.maxAttempts,
         timeLimitMinutes: input.timeLimitMinutes || null,
         shuffleQuestions: input.shuffleQuestions ?? true,
-        showFeedbackImmediately: input.showFeedbackImmediately,
       })
       .returning()
       .all();
@@ -471,7 +466,6 @@ export class ClassroomService {
       maxAttempts: assignment.maxAttempts,
       timeLimitMinutes: assignment.timeLimitMinutes,
       shuffleQuestions: assignment.shuffleQuestions ?? true,
-      showFeedbackImmediately: assignment.showFeedbackImmediately,
       myAttemptsCount: 0,
       myBestScore: null,
       isCompleted: false,
@@ -557,7 +551,6 @@ export class ClassroomService {
           maxAttempts: a.maxAttempts,
           timeLimitMinutes: a.timeLimitMinutes,
           shuffleQuestions: a.shuffleQuestions ?? true,
-          showFeedbackImmediately: a.showFeedbackImmediately,
           myAttemptsCount: attemptsCount,
           myBestScore: bestScore,
           isCompleted,
@@ -657,7 +650,6 @@ export class ClassroomService {
       maxAttempts: assignment.maxAttempts,
       timeLimitMinutes: assignment.timeLimitMinutes,
       shuffleQuestions: assignment.shuffleQuestions ?? true,
-      showFeedbackImmediately: assignment.showFeedbackImmediately,
       myAttemptsCount: attempts.length,
       myBestScore: bestScore,
       isCompleted,
@@ -796,6 +788,15 @@ export class ClassroomService {
       throw new ClassroomError('You must be enrolled in this classroom to attempt this quiz.', 403, 'FORBIDDEN');
     }
 
+    // Older code review assignments may still exist; they cannot be taken.
+    if (assignment.quizType !== 'mcq') {
+      throw new ClassroomError(
+        'Code review assignments cannot be started. Ask your teacher to assign a multiple-choice quiz.',
+        400,
+        'QUIZ_TYPE_NOT_ASSIGNABLE'
+      );
+    }
+
     // Verify due date
     if (assignment.dueDate && new Date(assignment.dueDate) < new Date()) {
       throw new ClassroomError('Assignment deadline has passed. Submissions are closed.', 400, 'ASSIGNMENT_OVERDUE');
@@ -920,7 +921,6 @@ export class ClassroomService {
     if (input.maxAttempts !== undefined) updates.maxAttempts = input.maxAttempts;
     if (input.timeLimitMinutes !== undefined) updates.timeLimitMinutes = input.timeLimitMinutes;
     if (input.shuffleQuestions !== undefined) updates.shuffleQuestions = input.shuffleQuestions;
-    if (input.showFeedbackImmediately !== undefined) updates.showFeedbackImmediately = input.showFeedbackImmediately;
 
     database
       .update(quizAssignments)
@@ -962,6 +962,74 @@ export class ClassroomService {
     });
 
     return { success: true, id: assignmentId };
+  }
+
+  /** Teacher-only: take a student out of the classroom. Their attempts are kept. */
+  async removeMember(
+    teacherId: string,
+    classroomId: string,
+    studentId: string,
+    database = db
+  ): Promise<{ success: true; classroomId: string; studentId: string }> {
+    const classroom = database
+      .select()
+      .from(classrooms)
+      .where(eq(classrooms.id, classroomId))
+      .get();
+
+    if (!classroom) {
+      throw new ClassroomError('Classroom not found.', 404, 'CLASSROOM_NOT_FOUND');
+    }
+
+    if (classroom.teacherId !== teacherId) {
+      throw new ClassroomError('Only the classroom instructor can remove students.', 403, 'FORBIDDEN');
+    }
+
+    const result = database
+      .delete(classroomMembers)
+      .where(
+        and(
+          eq(classroomMembers.classroomId, classroomId),
+          eq(classroomMembers.studentId, studentId)
+        )
+      )
+      .run();
+
+    if (result.changes === 0) {
+      throw new ClassroomError('That student is not in this classroom.', 404, 'MEMBER_NOT_FOUND');
+    }
+
+    return { success: true, classroomId, studentId };
+  }
+
+  /** Teacher-only: replace the join code, for example after it leaked. */
+  async rotateJoinCode(
+    teacherId: string,
+    classroomId: string,
+    database = db
+  ): Promise<{ classroomId: string; code: string }> {
+    const classroom = database
+      .select()
+      .from(classrooms)
+      .where(eq(classrooms.id, classroomId))
+      .get();
+
+    if (!classroom) {
+      throw new ClassroomError('Classroom not found.', 404, 'CLASSROOM_NOT_FOUND');
+    }
+
+    if (classroom.teacherId !== teacherId) {
+      throw new ClassroomError('Only the classroom instructor can change the join code.', 403, 'FORBIDDEN');
+    }
+
+    const code = this.generateUniqueCode(database);
+    database
+      .update(classrooms)
+      .set({ code, updatedAt: new Date().toISOString() })
+      .where(eq(classrooms.id, classroomId))
+      .run();
+
+    return { classroomId, code };
   }
 
   async deleteClassroom(
