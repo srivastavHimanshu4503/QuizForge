@@ -49,7 +49,7 @@ const envSchema = z.object({
     .transform((v) => v?.trim() || undefined)
     .pipe(z.string().email('EMAIL_FROM_ADDRESS must be a valid email address').optional()),
   EMAIL_FROM_NAME: z.string().default('QuizForge'),
-  // Public URL of the web app, used to build links in emails. Defaults to CORS_ORIGIN.
+  // Public URL of the web app, used for links in emails and certificate PDFs. Defaults to CORS_ORIGIN.
   APP_BASE_URL: z
     .string()
     .optional()

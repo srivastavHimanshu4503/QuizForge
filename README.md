@@ -1,7 +1,7 @@
 # QuizForge - Full-Stack AI Quiz and Learning Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-290%2F290%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-291%2F291%20Passing%20(30%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -83,7 +83,7 @@ flowchart TD
 | **Quiz review studio** | Edit questions, choices and explanations; publish with a share link. A quiz that learners have attempted is locked; revise it through an editable copy. |
 | **Focus tracking** | Counts window blur and tab-hidden events during a quiz, shows a warning, and records the count on the attempt. It does not use fullscreen mode or detect developer tools. |
 | **Item analysis** | Per-question facility (share answering correctly) and point-biserial discrimination for the quiz owner, plus topic heatmaps for students and (from assignment attempts only) for teachers. |
-| **PDF certificates & report cards** | `pdf-lib`. Certificates are issued at 70% or more. Each has a random 80-bit verification code that anyone can check at `/verify/:code`. The PDF is not digitally signed. |
+| **PDF certificates & report cards** | `pdf-lib`. Certificates are issued at 70% or more. Each has a random 80-bit verification code that anyone can check at `/verify/:code`. The PDF is not digitally signed and states that it is not an accredited qualification. Its verification link uses `APP_BASE_URL` (or `CORS_ORIGIN`). |
 | **Live quiz arena** | WebSocket sessions with 6-digit PINs. Scores are computed on the server from server time. |
 | **Adaptive tests** | Two-parameter IRT (difficulty and discrimination). The next question maximizes Fisher information at the current ability estimate; only that question is accepted as the next answer. |
 | **SCORM export** | JSZip packages for SCORM 1.2 or 2004 (4th edition) with `imsmanifest.xml` and an HTML player. |
@@ -218,7 +218,7 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 290 backend tests across 30 test files
+# Run all 291 backend tests across 30 test files
 pnpm test
 
 # TypeScript typecheck across the monorepo

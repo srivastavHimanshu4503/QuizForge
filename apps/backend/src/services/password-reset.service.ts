@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { and, eq, gt, isNull, lt, or } from 'drizzle-orm';
 import { db } from '../db/index';
 import { users, passwordResetTokens } from '../db/schema/index';
-import { env } from '../config/env';
+import { publicAppUrl } from '../utils/app-url';
 import { hashPassword } from '../utils/password';
 import { EmailSender, emailSender as defaultEmailSender } from './email/email.service';
 
@@ -122,8 +122,7 @@ export class PasswordResetService {
         .run();
     });
 
-    const baseUrl = (env.APP_BASE_URL || env.CORS_ORIGIN).replace(/\/+$/, '');
-    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
+    const resetUrl = `${publicAppUrl()}/reset-password?token=${encodeURIComponent(token)}`;
     const content = buildResetEmail(user.displayName, resetUrl);
 
     const delivery = this.sender.send({

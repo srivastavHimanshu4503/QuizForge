@@ -87,13 +87,13 @@ export function VerifyCertificatePage() {
         <div className="text-center space-y-3 mb-8">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1935CA]/10 dark:bg-[#38BDF8]/10 text-[#1935CA] dark:text-[#38BDF8] text-xs font-bold">
             <Award className="w-3.5 h-3.5" />
-            <span>Official Examination Verification Registry</span>
+            <span>Certificate verification</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#1E293B] dark:text-white">
             Verify Certificate of Achievement
           </h1>
           <p className="text-sm text-[#696F79] dark:text-slate-400 max-w-lg mx-auto">
-            Validate the authenticity, recipient identity, score honors, and issue date of any QuizForge certificate.
+            Enter a verification code to see who a QuizForge certificate was issued to, for which quiz, the score and the issue date.
           </p>
         </div>
 
@@ -130,7 +130,7 @@ export function VerifyCertificatePage() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
-                    ✓ Verified Authentic
+                    ✓ Issued by QuizForge
                   </span>
                   {result.isDistinction && (
                     <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 flex items-center gap-1">
@@ -140,7 +140,7 @@ export function VerifyCertificatePage() {
                   )}
                 </div>
                 <h2 className="text-lg font-bold text-[#1E293B] dark:text-[#F8FAFC] mt-0.5">
-                  Official QuizForge Credential
+                  QuizForge Certificate
                 </h2>
               </div>
             </div>
@@ -195,7 +195,7 @@ export function VerifyCertificatePage() {
                 <span>Verification Code: <strong className="font-mono text-slate-800 dark:text-slate-200">{result.verificationCode}</strong></span>
               </div>
               <span className="text-[11px] font-medium">
-                Cryptographically registered on QuizForge Examination Records.
+                This code matches a certificate in the QuizForge database.
               </span>
             </div>
           </div>
@@ -208,10 +208,10 @@ export function VerifyCertificatePage() {
               <ShieldAlert className="w-7 h-7" />
             </div>
             <h3 className="text-lg font-bold text-rose-600 dark:text-rose-400">
-              Certificate Not Found or Unverified
+              Certificate Not Found
             </h3>
             <p className="text-xs text-[#696F79] dark:text-slate-400 max-w-md mx-auto">
-              {error} Please verify the verification code from the bottom of your certificate and try again.
+              {error} Check the code printed at the bottom of the certificate and try again.
             </p>
           </div>
         )}
