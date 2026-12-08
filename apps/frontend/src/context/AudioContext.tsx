@@ -8,7 +8,7 @@ import {
 } from 'react';
 import {
   AudioTutorPreferences,
-  audioTutorPreferencesSchema,
+  parseAudioTutorPreferences,
   VoiceCommandResult,
 } from '@quiz-forge/shared';
 import { audioTutorService } from '../lib/audio-tutor';
@@ -44,7 +44,8 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     try {
       const stored = localStorage.getItem(PREFS_STORAGE_KEY);
       if (stored) {
-        return audioTutorPreferencesSchema.parse(JSON.parse(stored));
+        const parsed = parseAudioTutorPreferences(JSON.parse(stored));
+        if (parsed) return parsed;
       }
     } catch {
       // fallback to default
