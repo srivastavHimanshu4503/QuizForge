@@ -7,8 +7,9 @@ FROM node:22-slim AS builder
 
 WORKDIR /app
 
-# Enable pnpm via Corepack
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# Enable pnpm via Corepack. It installs the exact version named in the
+# packageManager field of package.json once that file is copied in below.
+RUN corepack enable
 
 # Copy root workspace and package files for efficient layer caching
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./

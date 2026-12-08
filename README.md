@@ -187,7 +187,7 @@ Demo accounts are created **in development and test only**. Production startup n
 
 ### Prerequisites
 - **Node.js 22+**
-- **pnpm 10+** (`npm install -g pnpm`)
+- **pnpm 11.22.0**, pinned in `package.json`. Run `corepack enable` once and Corepack installs this exact version.
 
 ### Setup Instructions
 ```bash
