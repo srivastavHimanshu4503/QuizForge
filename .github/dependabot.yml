@@ -21,6 +21,11 @@ updates:
       - dependency-name: '@types/node'
         update-types:
           - version-update:semver-major
+      # Tailwind 4 moves configuration from tailwind.config.js into CSS and needs
+      # a migration of its own; until then, only 3.x updates.
+      - dependency-name: tailwindcss
+        update-types:
+          - version-update:semver-major
     groups:
       # One pull request for all minor and patch updates; each major update
       # gets its own, since those can need code changes.
