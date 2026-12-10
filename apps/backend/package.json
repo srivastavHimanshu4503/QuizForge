@@ -39,7 +39,7 @@
   },
   "devDependencies": {
     "@types/bcryptjs": "^3.0.0",
-    "@types/better-sqlite3": "^7.6.12",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/jszip": "^3.4.1",
     "@types/node": "^22.20.7",
     "@types/supertest": "^7.2.1",
