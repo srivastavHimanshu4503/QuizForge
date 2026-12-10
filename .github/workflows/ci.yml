@@ -99,7 +99,13 @@ jobs:
           context: .
           file: apps/backend/Dockerfile
           push: false
+          load: true
           tags: quizforge-backend:ci
+
+      # The image uses better-sqlite3's prebuilt binary; make sure it loads there.
+      - name: Check SQLite Works in the Backend Image
+        run: >-
+          docker run --rm --entrypoint node quizforge-backend:ci -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); console.log('better-sqlite3 OK, SQLite', db.prepare('select sqlite_version() v').get().v)"
 
       - name: Build Frontend Docker Image
         uses: docker/build-push-action@v7
