@@ -13,12 +13,13 @@ const KNOWN_PUBLIC_JWT_SECRETS = new Set([
 const localEnvPath = path.resolve(process.cwd(), '.env');
 const rootEnvPath = path.resolve(process.cwd(), '../../.env');
 
+// dotenv 17+ logs a line on every load unless quiet is set.
 if (fs.existsSync(localEnvPath)) {
-  dotenv.config({ path: localEnvPath });
+  dotenv.config({ path: localEnvPath, quiet: true });
 } else if (fs.existsSync(rootEnvPath)) {
-  dotenv.config({ path: rootEnvPath });
+  dotenv.config({ path: rootEnvPath, quiet: true });
 } else {
-  dotenv.config();
+  dotenv.config({ quiet: true });
 }
 
 const envSchema = z.object({
