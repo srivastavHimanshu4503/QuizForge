@@ -15,3 +15,6 @@ export * from './schemas/study-room.schema.js';
 export * from './schemas/passkey.schema.js';
 export * from './types/index.js';
 export * from './utils/privacy.js';
+export * from './utils/irt.js';
+export * from './utils/voice-commands.js';
+export * from './utils/audio-preferences.js';
