@@ -2,6 +2,9 @@ packages:
   - 'packages/*'
   - 'apps/*'
 allowBuilds:
-  better-sqlite3: true
+  # better-sqlite3 13+ ships prebuilt binaries (linux, linuxmusl, darwin, win32; x64 and arm64).
+  # Building would run node-gyp, which needs Python and a C++ toolchain that the
+  # slim Docker images do not have.
+  better-sqlite3: false
   esbuild: true
   protobufjs: true
