@@ -75,7 +75,10 @@ export default defineConfig({
       },
     },
     {
-      command: `pnpm --filter @quiz-forge/frontend exec vite --host localhost --port ${FRONTEND_PORT} --strictPort`,
+      // --bypass-lock: Vite 8 refuses to start while another dev server for this
+      // project runs (for example `pnpm dev` on 5173). This one is isolated on its
+      // own port and backend, so it is safe to run alongside.
+      command: `pnpm --filter @quiz-forge/frontend exec vite --host localhost --port ${FRONTEND_PORT} --strictPort --bypass-lock`,
       url: FRONTEND_URL,
       reuseExistingServer: false,
       timeout: 120_000,
