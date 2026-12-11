@@ -1,0 +1,40 @@
+# HTTPS for a public server. Use together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+#
+# Caddy listens on 80/443, gets a certificate for $DOMAIN, and forwards to the
+# frontend's nginx, which is no longer published on the host.
+# Needs Docker Compose 2.24 or newer (for !reset). See DEPLOY.md.
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: quizforge-caddy
+    restart: unless-stopped
+    environment:
+      - DOMAIN=${DOMAIN:?Set DOMAIN to your public domain, e.g. quiz.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - frontend
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+    networks:
+      - quizforge-network
+
+  frontend:
+    # Only Caddy talks to nginx now.
+    ports: !reset []
+
+volumes:
+  # Certificates live here; keep this volume so renewals do not hit Let's Encrypt limits.
+  caddy-data:
+  caddy-config:

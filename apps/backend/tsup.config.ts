@@ -1,7 +1,8 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/server.ts'],
+  // dist/ops/backup.js and dist/ops/set-role.js are operator commands; see DEPLOY.md.
+  entry: ['src/server.ts', 'src/ops/backup.ts', 'src/ops/set-role.ts'],
   format: ['esm'],
   target: 'node22',
   clean: true,

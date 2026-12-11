@@ -50,6 +50,10 @@ const envSchema = z.object({
     .transform((v) => v?.trim() || undefined)
     .pipe(z.string().email('EMAIL_FROM_ADDRESS must be a valid email address').optional()),
   EMAIL_FROM_NAME: z.string().default('QuizForge'),
+  // Which proxies may set X-Forwarded-For. Behind nginx (and Caddy), leave this
+  // unset and every request appears to come from the proxy, so per-IP rate
+  // limits are shared by all users. See parseTrustProxy for accepted values.
+  TRUST_PROXY: z.string().optional(),
   // Public URL of the web app, used for links in emails and certificate PDFs. Defaults to CORS_ORIGIN.
   APP_BASE_URL: z
     .string()
@@ -67,6 +71,47 @@ if (!parsed.success) {
 
 export const env = parsed.data;
 export type Env = typeof env;
+
+/**
+ * Turns TRUST_PROXY into Fastify's trustProxy option:
+ * - unset, empty or "false": trust nothing (request.ip is the TCP peer)
+ * - "true": trust every proxy (only safe if nothing can reach the API directly)
+ * - a number: trust that many proxy hops
+ * - anything else: comma-separated addresses, CIDR ranges or proxy-addr names
+ *   such as "loopback,linklocal,uniquelocal" (private networks, e.g. Docker)
+ */
+export function parseTrustProxy(value: string | undefined): boolean | number | string {
+  const v = value?.trim();
+  if (!v || v.toLowerCase() === 'false') return false;
+  if (v.toLowerCase() === 'true') return true;
+  if (/^\d+$/.test(v)) return Number(v);
+  return v
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(',');
+}
+
+/** Settings that do not stop the server but will break a feature in production. */
+export function getProductionConfigWarnings(config: Env): string[] {
+  if (config.NODE_ENV !== 'production') return [];
+  const warnings: string[] = [];
+  const isLocal = (host: string) => host === 'localhost' || host === '127.0.0.1';
+  if (config.WEBAUTHN_ORIGIN.startsWith('http://') && !isLocal(config.WEBAUTHN_RP_ID)) {
+    warnings.push(
+      'WEBAUTHN_ORIGIN is not https://, so browsers will refuse passkeys and the Secure login cookie. Serve the app over HTTPS (see DEPLOY.md).'
+    );
+  }
+  if (!config.BREVO_API_KEY) {
+    warnings.push('BREVO_API_KEY is not set, so password reset is turned off.');
+  }
+  if (!config.TRUST_PROXY) {
+    warnings.push(
+      'TRUST_PROXY is not set. Behind a reverse proxy, all users share the proxy IP for rate limits.'
+    );
+  }
+  return warnings;
+}
 
 export function getProductionConfigErrors(
   rawEnv: NodeJS.ProcessEnv,
@@ -100,4 +145,8 @@ if (productionConfigErrors.length > 0) {
     console.error(`  - ${error}`);
   }
   throw new Error('Unsafe production environment configuration');
+}
+
+for (const warning of getProductionConfigWarnings(parsed.data)) {
+  console.warn(`[config] Warning: ${warning}`);
 }

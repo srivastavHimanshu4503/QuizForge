@@ -1,11 +1,11 @@
-import Fastify, { FastifyInstance, FastifyError } from 'fastify';
+import Fastify, { FastifyInstance, FastifyError, FastifyServerOptions } from 'fastify';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
-import { env } from './config/env';
+import { env, parseTrustProxy } from './config/env';
 import { sqlite } from './db/index';
 import { authPlugin } from './plugins/auth.plugin';
 import { authRoutes } from './routes/auth.routes';
@@ -41,6 +41,8 @@ export function getAllowedCorsOrigins(
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: env.NODE_ENV !== 'test',
+    // Lets request.ip be the real client behind nginx/Caddy (see TRUST_PROXY).
+    trustProxy: parseTrustProxy(env.TRUST_PROXY) as FastifyServerOptions['trustProxy'],
   });
 
   // Security Headers (OWASP recommendations)
