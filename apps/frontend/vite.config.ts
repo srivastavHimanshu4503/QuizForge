@@ -4,21 +4,23 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('react') || id.includes('react-dom') || id.includes('react-router-dom')) {
-              return 'vendor-react';
-            }
-            if (id.includes('lucide-react')) {
-              return 'vendor-icons';
-            }
-            if (id.includes('canvas-confetti')) {
-              return 'vendor-confetti';
-            }
-            return 'vendor-libs';
-          }
+        // Long-lived vendor chunks so app deploys do not invalidate library caches.
+        // Same layout as the previous manualChunks function. Every module whose
+        // path contains "react" goes to vendor-react; that includes react-dom,
+        // react-router and lucide-react.
+        codeSplitting: {
+          groups: [
+            {
+              name(id) {
+                if (!id.includes('node_modules')) return null;
+                if (id.includes('react')) return 'vendor-react';
+                if (id.includes('canvas-confetti')) return 'vendor-confetti';
+                return 'vendor-libs';
+              },
+            },
+          ],
         },
       },
     },
