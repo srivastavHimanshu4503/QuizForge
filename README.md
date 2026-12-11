@@ -1,7 +1,7 @@
 # QuizForge - Full-Stack AI Quiz and Learning Platform
 
 [![CI Pipeline](https://github.com/srivastavHimanshu4503/QuizForge/actions/workflows/ci.yml/badge.svg)](https://github.com/srivastavHimanshu4503/QuizForge/actions)
-[![Tests](https://img.shields.io/badge/Tests-303%2F303%20Passing%20(31%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
+[![Tests](https://img.shields.io/badge/Tests-311%2F311%20Passing%20(32%20Suites)-brightgreen)](https://github.com/srivastavHimanshu4503/QuizForge)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -219,7 +219,7 @@ pnpm dev
 
 ### Automated Verification
 ```bash
-# Run all 303 backend tests across 31 test files
+# Run all 311 backend tests across 32 test files
 pnpm test
 
 # TypeScript typecheck across the monorepo
@@ -239,18 +239,23 @@ pnpm build
 
 ## 6. Production Docker Deployment
 
+**[DEPLOY.md](DEPLOY.md)** is the step-by-step guide for a public server: HTTPS with automatic certificates (Caddy), settings, first teacher and admin accounts, backups and restore, and updates.
+
 ```bash
-docker compose up -d --build
+cp .env.production.example .env   # fill in your domain, JWT_SECRET and keys
+docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
 ```
 
-The app is served at `http://localhost`. SQLite data is stored in the `quizforge-data` volume.
+- Without the HTTPS file, `docker compose up -d --build` serves the app at `http://localhost` for a local trial.
+- SQLite data is stored in the `quizforge-data` volume. Back it up with `docker compose exec backend node dist/ops/backup.js`.
+- The API isn't published on the host; it's only reachable through nginx.
 
 ---
 
 ## 7. Deployment Limits
 
 - **Run one API process.** Live arena and study room connections, whiteboard strokes, background generation jobs, used-CAPTCHA tracking and rate-limit counters are held in process memory. Several replicas behind a load balancer would split rooms and allow CAPTCHA reuse, and a restart drops in-progress jobs and rooms.
-- **SQLite** suits a single server with modest traffic. Back up the `quizforge-data` volume.
+- **SQLite** suits a single server with modest traffic. Back it up with the backup command in [DEPLOY.md](DEPLOY.md#5-backups); copying the file while the app runs can produce a corrupt copy.
 - **LTI grade passback** is not implemented (`501`).
 - **LLM output** grades code-review answers and writes quiz questions. Review generated quizzes in the studio before relying on them for assessment.
 

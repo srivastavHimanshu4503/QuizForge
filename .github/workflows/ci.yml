@@ -103,6 +103,22 @@ jobs:
           tags: quizforge-backend:ci
 
       # The image uses better-sqlite3's prebuilt binary; make sure it loads there.
+      - name: Check the Production Server, Backup and Role Commands in the Image
+        run: |
+          docker run -d --name qf-backend -e JWT_SECRET=ci-only-jwt-secret-at-least-32-characters-long quizforge-backend:ci
+          for i in $(seq 1 30); do
+            if docker exec qf-backend node -e "fetch('http://localhost:4000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then break; fi
+            sleep 2
+          done
+          docker exec qf-backend node -e "fetch('http://localhost:4000/api/health').then(async r => { console.log(r.status, await r.text()); process.exit(r.ok ? 0 : 1) })"
+          docker exec qf-backend node dist/ops/backup.js
+          docker exec qf-backend sh -c 'ls -l /app/data/backups'
+          if docker exec qf-backend node dist/ops/set-role.js nobody@example.com admin; then
+            echo "set-role should reject an unknown account"; exit 1
+          fi
+          docker logs qf-backend 2>&1 | tail -n 20
+          docker rm -f qf-backend
+
       - name: Check SQLite Works in the Backend Image
         run: >-
           docker run --rm --entrypoint node quizforge-backend:ci -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); console.log('better-sqlite3 OK, SQLite', db.prepare('select sqlite_version() v').get().v)"
